@@ -1,6 +1,6 @@
 this.name = "Ku";
 this.widget_ID = "js-999";
-this.version = "v4.8";
+this.version = "v4.9";
 
 function getUrls() {
   const Home_URL = "https://www.0515364.xyz/"
