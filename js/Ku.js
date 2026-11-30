@@ -3,19 +3,24 @@
 // icon-color: green; icon-glyph: vector-square;
 this.name = "Ku";
 this.widget_ID = "js-999";
-this.version = "v4.7";
+this.version = "v4.8";
 
 function getUrls() {
   const Home_URL = "https://www.0515364.xyz/"
   const BASE_URL = "https://bing.0515364.xyz/";
-  const Auth_key = "scriptable-key"
+  const Auth_key = "scriptable-key";
+  const LTA_key = "WFhQZ2RyNVFTZGlGZUROaGdoR0dydz09"
   return {
     Home_URL,
     BASE_URL,
     Auth_key,
     KU_SCRIPT_URL : `${BASE_URL}js/Ku.js`,
     MASTER_JSON_URL : `${BASE_URL}js/Master.json`,
-    HTML_URL : `${BASE_URL}js/html.js`
+    HTML_URL : `${BASE_URL}js/html.js`,
+    busRoutes_URL : `https://bus.0515364.xyz/json/busRoutes.json`,
+    busServices_URL : `https://bus.0515364.xyz/json/busServices.json`,
+    busStops_URL : `https://bus.0515364.xyz/json/busStops.json`,
+    BusArrival_URL : `https://datamall2.mytransport.sg/ltaodataservice/v3/BusArrival?BusStopCode=`
   };
 }
 
