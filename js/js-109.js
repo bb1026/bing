@@ -3,21 +3,11 @@
 // icon-color: deep-green; icon-glyph: bus-alt;
 this.name = "BusGo";
 this.widget_ID = "js-109";
-this.version = "v2.8";
+this.version = "v3.0";
 
 let installation, showMRTLines, showLoadingAndFetchData;
 await CheckKu();
 await installation(this.widget_ID, this.version);
-
-const myBusCodes = [
-  { busstop: "Yishun Int", stopCode: "59009", busCodes: [/*"804", */ "800"] },
-  { busstop: "🏠Blk 236", stopCode: "59241", busCodes: ["804"] },
-  { busstop: "Boon Lay Int", stopCode: "22009", busCodes: ["246", "249"] },
-  { busstop: "❤️Bef Jln Tukang(To Lakeside)", stopCode: "21499", busCodes: ["246"] },
-  { busstop: "⭐Bef Intl Rd(To Boon Lay)", stopCode: "21491", busCodes: ["246"] },
-  { busstop: "UTOC ENGRG", stopCode: "21321", busCodes: ["249"] }
-  //   { busstop: "Opp Yishun Stn", stopCode: "59073", busCodes: ["858"] }
-];
 
 const fm = FileManager.local();
 
@@ -300,311 +290,790 @@ function formatArrivalTime(busInfo) {
   return `${minutes}:${seconds}`;
 }
 
-let table = new UITable();
-table.showSeparators = true;
+const ACTION_SCHEME = "busgo://";
 
-const buttonText = `🗂️ 数据更新: ${getFormattedUpdateTime()}`;
-const buttonText2 = "🗑️ 清除缓存";
-const buttonText3 = "🔄 刷新";
-const buttonText4 = "🛰️ 附近站点";
-const buttonText5 = "🚏 搜索站点";
-const buttonText6 = "🚌 搜索巴士";
-const buttonText7 = "💟 收藏";
-const buttonText8 = "MRT站点";
+const ARR_HEAD_ROW = `<tr><th>巴士</th><th>第一班</th><th>第二班</th><th>第三班</th></tr>`;
 
-const UpdateCleanRow = new UITableRow();
-const updatebutton = UpdateCleanRow.addButton(buttonText);
-updatebutton.widthWeight = 70;
-const cleanbutton = UpdateCleanRow.addButton(buttonText2);
-cleanbutton.widthWeight = 35;
-const refreshButton = UpdateCleanRow.addButton(buttonText3);
-refreshButton.widthWeight = 35;
+function htmlEscape(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
-const buttonRow = new UITableRow();
-const nearbyButton = buttonRow.addButton(buttonText4);
-nearbyButton.widthWeight = 0;
-const searchStopButton = buttonRow.addButton(buttonText5);
-searchStopButton.widthWeight = 0;
-const searchBusButton = buttonRow.addButton(buttonText6);
-searchBusButton.widthWeight = 0;
-const favoriteBusButton = buttonRow.addButton(buttonText7);
-favoriteBusButton.widthWeight = 0;
+function actionLink(action, params = {}) {
+  const q = Object.entries(params)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join("&");
+  return `${ACTION_SCHEME}${action}${q ? "?" + q : ""}`;
+}
 
-const MRTRow = new UITableRow();
-const MRTMap = MRTRow.addButton(buttonText8);
-MRTMap.centerAligned();
+let currentView = { mode: "main" };
+let rendering = false;
 
-const backRow = new UITableRow();
-const backtext = backRow.addText("退出");
-backtext.titleColor = Color.red();
-backtext.centerAligned();
-backRow.onSelect = async () => {
-  return;
-};
+const favoritesPath = fm.joinPath(fm.documentsDirectory(), "BusGo-favorites.json");
 
-async function initializeTable() {
+const searchHistoryPath = fm.joinPath(fm.documentsDirectory(), "BusGo-search-history.json");
+
+function normalizeFavorite(f) {
+  if (typeof f === "string") return { name: "", stopCode: "", busCodes: [f], enabled: true, disabledBuses: [] };
+  if (!f || typeof f !== "object") return null;
+  const busCodes = [...new Set(Array.isArray(f.busCodes)
+    ? f.busCodes.map(b => String(b).trim()).filter(Boolean)
+    : (typeof f.busCodes === "string" ? f.busCodes.split(/[,，、\s]+/).map(b => b.trim()).filter(Boolean) : []))];
+  const stopCode = String(f.stopCode ?? "").trim();
+  if (!stopCode && !busCodes.length) return null;
+  const disabledBuses = [...new Set(Array.isArray(f.disabledBuses)
+    ? f.disabledBuses.map(b => String(b).trim()).filter(Boolean)
+    : [])].filter(b => busCodes.includes(b));
+  return {
+    name: String(f.name ?? "").trim(),
+    stopCode,
+    busCodes,
+    enabled: f.enabled !== false,
+    disabledBuses
+  };
+}
+
+function readFavorites() {
   try {
-    table.removeAllRows();
-    table.addRow(UpdateCleanRow);
-    table.addRow(buttonRow);
-    table.addRow(MRTRow);
-  } catch (error) {
-    console.error("初始化表格时出错:", error);
-    table.addRow(new UITableRow().addText("初始化表格时出错"));
-  }
-}
-
-function addTableHeader(busCode) {
-  if (!busCode) {
-    const timeRow = new UITableRow();
-    timeRow.height = 20;
-    const timeCell = timeRow.addText(new Date().toLocaleString());
-    timeCell.titleColor = Color.green();
-    timeCell.centerAligned();
-    table.addRow(timeRow);
-    const headerRow = new UITableRow();
-    ["巴士", "第一班", "第二班", "第三班"].forEach(
-      text => (headerRow.addText(text).widthWeight = 25)
-    );
-    table.addRow(headerRow);
-  }
-}
-
-async function addNearestStops(latitude, longitude, busStops) {
-  const nearestStops = getNearestBusStops(latitude, longitude, busStops);
-  if (nearestStops.length) {
-    for (const stop of nearestStops) {
-      const stopRow = new UITableRow();
-      stopRow.isHeader = true;
-      stopRow.addText(
-        `🚏 ${stop.Description} (${stop.BusStopCode}) - ${(
-          stop.distance * 1000
-        ).toFixed(2)} m`
-      );
-      stopRow.onSelect = async () => {
-        await createTable(stop.BusStopCode);
-        table.present(true);
-      };
-      table.addRow(stopRow);
-      await addBusArrivalRows(table, null, stop.BusStopCode, null);
+    if (fm.fileExists(favoritesPath)) {
+      const raw = JSON.parse(fm.readString(favoritesPath));
+      if (Array.isArray(raw)) {
+        const list = raw.map(normalizeFavorite).filter(Boolean);
+        if (JSON.stringify(list) !== JSON.stringify(raw)) saveFavorites(list);
+        return list;
+      }
     }
-  } else {
-    table.addRow(new UITableRow().addText("未找到附近站点"));
+  } catch (e) {
+    console.error("读取收藏失败:", e);
   }
+  return [];
 }
 
-async function addStopInfo(stopCode, busStops) {
-  const stopInfo = busStops.find(stop => stop.BusStopCode === stopCode);
-  if (stopInfo) {
-    const stopRow = new UITableRow();
-    stopRow.isHeader = true;
-    stopRow.addText(`🚏 ${stopInfo.Description} (${stopInfo.BusStopCode})`);
-    table.addRow(stopRow);
-    await addBusArrivalRows(table, stopInfo.Description, stopCode, null);
-  } else {
-    table.addRow(new UITableRow().addText("未找到该站点"));
-  }
-}
-
-async function addBusRoutes(busCode, busRoutes, busStops) {
-  let matchedRoutes = busRoutes.filter(route => route.ServiceNo === busCode);
-
-  if (matchedRoutes.length) {
-    matchedRoutes.sort(
-      (a, b) => a.Direction - b.Direction || a.StopSequence - b.StopSequence
-    );
-
-    const headerRow = new UITableRow();
-    headerRow.addText("站点代码").widthWeight = 30;
-    headerRow.addText("站点名称").widthWeight = 70;
-    table.addRow(headerRow);
-
-    for (const route of matchedRoutes) {
-      const stopInfo = busStops.find(
-        stop => stop.BusStopCode === route.BusStopCode
-      );
-      const stopName = stopInfo ? stopInfo.Description : "未知站点";
-
-      const row = new UITableRow();
-      row.addText(route.BusStopCode).widthWeight = 30;
-      row.addText(stopName).widthWeight = 70;
-
-      row.onSelect = async () => {
-        await createTable(route.BusStopCode);
-        table.present(true);
-      };
-
-      table.addRow(row);
-    }
-  } else {
-    table.addRow(new UITableRow().addText("未找到该巴士的路线信息"));
-  }
-}
-
-async function addMyBusCodes(myBusCodes, busStops) {
-  for (const { busstop, stopCode, busCodes } of myBusCodes) {
-    const stopInfo = busStops.find(stop => stop.BusStopCode === stopCode);
-    if (!stopInfo) continue;
-
-    const stopRow = new UITableRow();
-    stopRow.isHeader = true;
-    stopRow.addText(`🚏 ${busstop} (${stopCode})`);
-    stopRow.onSelect = async () => {
-      await createTable(stopCode);
-      table.present(true);
-    };
-    table.addRow(stopRow);
-
-    await addBusArrivalRows(table, busstop, stopCode, busCodes);
-  }
-}
-
-let currentStopCode = null;
-let currentBusCode = null;
-let currentUseLocation = false;
-
-async function createTable(
-  stopCode = null,
-  busCode = null,
-  useLocation = false
-) {
+function saveFavorites(list) {
   try {
-    currentStopCode = stopCode;
-    currentBusCode = busCode;
-    currentUseLocation = useLocation;
+    fm.writeString(favoritesPath, JSON.stringify(list));
+  } catch (e) {
+    console.error("保存收藏失败:", e);
+  }
+}
 
-    initializeTable();
-    addTableHeader(busCode);
+function readSearchHistory() {
+  try {
+    if (fm.fileExists(searchHistoryPath)) {
+      const raw = JSON.parse(fm.readString(searchHistoryPath));
+      if (Array.isArray(raw)) return raw.filter(h => h && h.code).map(h => ({ code: String(h.code).trim(), type: h.type === "bus" ? "bus" : "stop" }));
+    }
+  } catch (e) {
+    console.error("读取搜索历史失败:", e);
+  }
+  return [];
+}
 
+function saveSearchHistory(list) {
+  try {
+    fm.writeString(searchHistoryPath, JSON.stringify(list));
+  } catch (e) {
+    console.error("保存搜索历史失败:", e);
+  }
+}
+
+function inferSearchType(code) {
+  return /^\d{5}$/.test(code) ? "stop" : "bus";
+}
+
+function addSearchHistory(code, type) {
+  const list = readSearchHistory().filter(h => h.code.toUpperCase() !== code.toUpperCase());
+  list.unshift({ code, type });
+  saveSearchHistory(list.slice(0, 10));
+}
+
+function enabledFavorites() {
+  return readFavorites().filter(f => f.enabled && f.stopCode);
+}
+
+function enabledBusCodes(fav) {
+  const off = fav.disabledBuses || [];
+  return (fav.busCodes || []).filter(b => !off.includes(b));
+}
+
+function favoriteDisplayName(fav, busStops) {
+  if (fav.name) return fav.name;
+  const info = busStops && busStops.find(s => s.BusStopCode === fav.stopCode);
+  if (info) return info.Description;
+  return fav.stopCode || "未命名站点";
+}
+
+function topButtonsHTML() {
+  const label = `🗂️ 数据更新: ${getFormattedUpdateTime()}`;
+  return `<div class="topbar">
+    <a class="btn" href="${actionLink("update")}">${htmlEscape(label)}</a>
+    <a class="btn gray" href="${actionLink("clear")}">🗑️ 清除缓存</a>
+    <a class="btn green" href="${actionLink("refresh")}">🔄 刷新</a>
+  </div>
+  <div class="topbar">
+    <a class="btn" href="${actionLink("nearby")}">🛰️ 附近站点</a>
+    <a class="btn" href="${actionLink("search")}">🔍 搜索</a>
+    <a class="btn" href="${actionLink("favorites")}">💟 收藏</a>
+  </div>
+  <div class="topbar">
+    <a class="btn gray" href="${actionLink("mrt")}">MRT站点</a>
+  </div>`;
+}
+
+function footerHTML() {
+  const back = currentView.mode === "main"
+    ? ""
+    : `<a class="btn" href="${actionLink("back")}">← 返回</a>`;
+  return `<div class="topbar" style="margin-top:12px">${back}<a class="btn red" href="${actionLink("exit")}">退出</a></div>`;
+}
+
+function pageShell(bodyHTML) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 12px; background: #f2f2f7; color: #111; }
+  @media (prefers-color-scheme: dark) { body { background: #000; color: #f5f5f7; } }
+  .topbar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .topbar a { flex: 1; }
+  .btn { display: block; padding: 11px 4px; text-align: center; border-radius: 10px; background: #007aff; color: #fff; text-decoration: none; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .btn.gray { background: #8e8e93; }
+  .btn.green { background: #34c759; }
+  .btn.red { background: #ff3b30; }
+  button.btn { width: 100%; border: 0; font-family: inherit; }
+  label.f { display: block; font-size: 14px; font-weight: 600; color: #8e8e93; margin: 10px 0 5px; }
+  input[type=text] { width: 100%; padding: 11px 10px; font-size: 16px; border-radius: 10px; border: 1px solid rgba(128,128,128,.4); background: #fff; color: #111; margin-bottom: 4px; }
+  @media (prefers-color-scheme: dark) { input[type=text] { background: #1c1c1e; color: #f5f5f7; } }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 20px; background: #34c759; color: #fff; vertical-align: middle; }
+  .tag.off { background: #8e8e93; }
+  .buschip { display: inline-block; padding: 6px 12px; margin: 0 6px 6px 0; border-radius: 20px; background: #34c759; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+  .buschip.off { background: #8e8e93; text-decoration: line-through; }
+  .now { text-align: center; color: #34c759; font-size: 13px; margin: 2px 0 10px; }
+  .card { background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+  @media (prefers-color-scheme: dark) { .card { background: #1c1c1e; } }
+  .stop { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+  .stop a { color: inherit; text-decoration: none; }
+  .fav-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .fav-card { position: relative; }
+  .fav-card.dragging { opacity: .85; box-shadow: 0 8px 20px rgba(0,0,0,.3); z-index: 10; }
+  .fav-card.drop-before { border-top: 3px solid #007aff; }
+  .fav-card.drop-after { border-bottom: 3px solid #007aff; }
+  .drag-handle { touch-action: none; font-size: 20px; line-height: 1; color: #8e8e93; padding: 4px 8px; cursor: grab; -webkit-user-select: none; user-select: none; flex-shrink: 0; }
+  .buscell { display: inline-flex; align-items: center; gap: 6px; }
+  .fav-toggle { text-decoration: none; font-size: 15px; flex-shrink: 0; }
+  .hist-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hist-chip { display: inline-flex; align-items: center; gap: 2px; padding: 4px 4px 4px 12px; border-radius: 20px; background: rgba(128,128,128,.18); font-size: 14px; font-weight: 600; }
+  .hist-chip a.rowlink { color: inherit; text-decoration: none; }
+  .hist-del { color: #ff3b30; text-decoration: none; font-size: 16px; padding: 2px 8px; flex-shrink: 0; }
+  table.arr tr.stoprow td { font-size: 16px; font-weight: 700; padding-top: 12px; }
+  table.arr { width: 100%; border-collapse: collapse; }
+  table.arr th, table.arr td { padding: 7px 2px; font-size: 15px; text-align: left; border-top: 1px solid rgba(128,128,128,.25); }
+  table.arr th { color: #8e8e93; font-weight: 600; font-size: 13px; border-top: none; }
+  .busno { font-weight: 700; white-space: nowrap; }
+  .t { color: #007aff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: #8e8e93; }
+  .warn { color: #ff9500; }
+  a.rowlink { display: block; color: inherit; text-decoration: none; }
+  .detail-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+  .kv { font-size: 15px; line-height: 1.7; }
+  .route-now { font-weight: 700; color: #007aff; }
+  .section { font-size: 13px; font-weight: 700; color: #8e8e93; text-align: center; margin: 12px 0 6px; }
+</style></head><body>
+${topButtonsHTML()}
+${bodyHTML}
+${footerHTML()}
+</body></html>`;
+}
+
+function repairFavoriteNames() {
+  try {
+    const favs = readFavorites();
+    if (!favs.some(f => / - \d+ m$/.test(f.name || ""))) return;
     const busStops = readCache("busStops");
-    const busRoutes = readCache("busRoutes");
-
-    if (useLocation) {
-      const { latitude, longitude } = useLocation;
-      await addNearestStops(latitude, longitude, busStops);
-    } else if (stopCode) {
-      await addStopInfo(stopCode, busStops);
-    } else if (busCode) {
-      await addBusRoutes(busCode, busRoutes, busStops);
-    } else {
-      await addMyBusCodes(myBusCodes, busStops);
+    if (!busStops) return;
+    let fixed = false;
+    for (const f of favs) {
+      if (/ - \d+ m$/.test(f.name || "")) {
+        const info = busStops.find(s => s.BusStopCode === f.stopCode);
+        if (info && info.Description) { f.name = info.Description; fixed = true; }
+      }
     }
-    table.addRow(backRow);
-    table.reload();
-  } catch (error) {
-    console.error("创建表格时出错:", error);
-    table.addRow(new UITableRow().addText("创建表格时出错"));
-  }
+    if (fixed) saveFavorites(favs);
+  } catch (e) {}
 }
 
-refreshButton.onTap = async () => {
-  await createTable(currentStopCode, currentBusCode, currentUseLocation);
-};
+function favToggleHTML(stopCode, bus, name) {
+  const favs = readFavorites();
+  const entry = favs.find(f => f.stopCode === stopCode);
+  const on = entry && entry.busCodes.includes(bus);
+  return `<a class="fav-toggle" href="${actionLink("toggle-fav-stop-bus", { stop: stopCode, bus, name })}">${on ? "❤️" : "🤍"}</a>`;
+}
 
-updatebutton.onTap = async () => {
-  await showLoadingAndFetchData(
-    true,
-    async () => {
-      await createTable(currentStopCode, currentBusCode, currentUseLocation);
-    },
-    fetchAllData,
-    fm,
-    updateTimeCachePath
-  );
-};
-
-cleanbutton.onTap = async () => {
-  await clearCache();
-};
-
-nearbyButton.onTap = async () => {
+function canonicalStopName(stopCode, fallback) {
   try {
-    const loc = await Location.current();
-    await createTable(null, null, loc);
-  } catch (error) {
-    console.error(`定位失败: ${error}`);
-    let failAlert = new Alert();
-    failAlert.title = Script.name();
-    failAlert.message = `定位失败: ${error}: \n请稍候再试！`;
-    failAlert.addCancelAction("取消");
-    const response = await failAlert.presentAlert();
-  }
-};
+    const busStops = readCache("busStops");
+    const info = busStops && busStops.find(s => s.BusStopCode === stopCode);
+    if (info && info.Description) return info.Description;
+  } catch (e) {}
+  return fallback;
+}
 
-searchStopButton.onTap = async () => {
-  const code = await promptUserForInput("stop");
-  if (code) await createTable(code);
-};
-
-searchBusButton.onTap = async () => {
-  const code = await promptUserForInput("bus");
-  if (code) await createTable(null, code);
-};
-
-favoriteBusButton.onTap = async () => {
-  await createTable();
-};
-
-MRTMap.onTap = async () => {
-  await showMRTLines(readCache);
-};
-
-async function addBusArrivalRows(
-  table,
-  busstop,
-  stopCode,
-  allowedBusCodes = null
-) {
-  const stopArrivalInfo = await getStopArrivalInfo(stopCode);
-  let hasAllowedBus = false;
-  const displayedBusCodes = new Set();
-
-  for (const service of stopArrivalInfo.Services) {
-    if (
-      allowedBusCodes &&
-      !allowedBusCodes.includes(service.ServiceNo.trim())
-    ) {
-      continue;
+async function stopSectionHTML(busstop, stopCode, allowedBusCodes) {
+  const info = await getStopArrivalInfo(stopCode);
+  let inner = "";
+  if (!info || !info.Services || !info.Services.length) {
+    inner = `<div class="muted">⚠️无时间信息</div>`;
+  } else if (allowedBusCodes && !allowedBusCodes.length) {
+    inner = `<div class="muted">该站点的巴士都已停用</div>`;
+  } else {
+    let rows = "";
+    let hasAllowed = false;
+    for (const service of info.Services) {
+      const no = service.ServiceNo.trim();
+      if (allowedBusCodes && !allowedBusCodes.includes(no)) continue;
+      hasAllowed = true;
+      const times = [service.NextBus, service.NextBus2, service.NextBus3].map(formatArrivalTime);
+      const detailHref = actionLink("detail", { name: busstop, stop: stopCode, bus: no });
+      rows += `<tr><td class="busno"><span class="buscell"><a class="rowlink" href="${detailHref}">🚌 ${htmlEscape(no)}</a>${favToggleHTML(stopCode, no, busstop)}</span></td>${times.map(t => `<td class="t">${htmlEscape(t)}</td>`).join("")}</tr>`;
     }
-
-    hasAllowedBus = true;
-    displayedBusCodes.add(service.ServiceNo.trim());
-
-    const row = new UITableRow();
-
-    const busNumberCell = row.addText(`🚌 ${service.ServiceNo.trim()}`);
-    busNumberCell.widthWeight = 25;
-    busNumberCell.font = Font.boldSystemFont(16);
-
-    [service.NextBus, service.NextBus2, service.NextBus3]
-      .map(formatArrivalTime)
-      .forEach((text, index) => {
-        const timeCell = row.addText(text);
-        timeCell.widthWeight = 25;
-        timeCell.font = Font.systemFont(14);
-      });
-    row.onSelect = async () => {
-      await showBusFirstLastTimes(busstop, stopCode, service.ServiceNo);
-    };
-
-    table.addRow(row);
-  }
-
-  if (allowedBusCodes && !hasAllowedBus) {
-    for (const busCode of allowedBusCodes) {
-      const row = new UITableRow();
-      const busNumberCell = row.addText(`🚌 ${busCode}`);
-      busNumberCell.widthWeight = 20;
-      busNumberCell.font = Font.boldSystemFont(16);
-      const noAllowedBusCell = row.addText("⚠️无时间信息");
-      noAllowedBusCell.widthWeight = 80;
-      noAllowedBusCell.font = Font.systemFont(14);
-
-      table.addRow(row);
+    if (allowedBusCodes && !hasAllowed) {
+      for (const busCode of allowedBusCodes) {
+        rows += `<tr><td class="busno"><span class="buscell"><span>🚌 ${htmlEscape(busCode)}</span>${favToggleHTML(stopCode, busCode, busstop)}</span></td><td class="warn" colspan="3">⚠️无时间信息</td></tr>`;
+      }
     }
+    inner = `<table class="arr">${ARR_HEAD_ROW}${rows}</table>`;
+  }
+  const stopHref = actionLink("stop", { code: stopCode });
+  return `<div class="card"><div class="stop"><a href="${stopHref}">🚏 ${htmlEscape(busstop)} (${htmlEscape(stopCode)})</a></div>${inner}</div>`;
+}
+
+async function stopRowsHTML(busstop, stopCode, allowedBusCodes) {
+  const info = await getStopArrivalInfo(stopCode);
+  const stopHref = actionLink("stop", { code: stopCode });
+  let rows = `<tr class="stoprow"><td colspan="4"><a class="rowlink" href="${stopHref}">🚏 ${htmlEscape(busstop)} (${htmlEscape(stopCode)})</a></td></tr>`;
+  if (!info || !info.Services || !info.Services.length) {
+    rows += `<tr><td colspan="4" class="muted">⚠️无时间信息</td></tr>`;
+  } else if (allowedBusCodes && !allowedBusCodes.length) {
+    rows += `<tr><td colspan="4" class="muted">该站点的巴士都已停用</td></tr>`;
+  } else {
+    let hasAllowed = false;
+    for (const service of info.Services) {
+      const no = service.ServiceNo.trim();
+      if (allowedBusCodes && !allowedBusCodes.includes(no)) continue;
+      hasAllowed = true;
+      const times = [service.NextBus, service.NextBus2, service.NextBus3].map(formatArrivalTime);
+      const detailHref = actionLink("detail", { name: busstop, stop: stopCode, bus: no });
+      rows += `<tr><td class="busno"><span class="buscell"><a class="rowlink" href="${detailHref}">🚌 ${htmlEscape(no)}</a>${favToggleHTML(stopCode, no, busstop)}</span></td>${times.map(t => `<td class="t">${htmlEscape(t)}</td>`).join("")}</tr>`;
+    }
+    if (allowedBusCodes && !hasAllowed) {
+      for (const busCode of allowedBusCodes) {
+        rows += `<tr><td class="busno"><span class="buscell"><span>🚌 ${htmlEscape(busCode)}</span>${favToggleHTML(stopCode, busCode, busstop)}</span></td><td class="warn" colspan="3">⚠️无时间信息</td></tr>`;
+      }
+    }
+  }
+  return rows;
+}
+
+async function buildMainHTML() {
+  const busStops = readCache("busStops");
+  const now = `<div class="now">${htmlEscape(new Date().toLocaleString())}</div>`;
+  const favs = enabledFavorites();
+  if (favs.length) {
+    let rows = "";
+    for (const fav of favs) {
+      rows += await stopRowsHTML(favoriteDisplayName(fav, busStops), fav.stopCode, enabledBusCodes(fav));
+    }
+    return pageShell(`${now}<div class="section">💟 收藏的站点</div><div class="card"><table class="arr">${ARR_HEAD_ROW}${rows}</table></div>`);
+  }
+  let lat = currentView.latitude;
+  let lon = currentView.longitude;
+  if (lat == null || lon == null) {
+    try {
+      const loc = await Location.current();
+      lat = loc.latitude;
+      lon = loc.longitude;
+      currentView.latitude = lat;
+      currentView.longitude = lon;
+    } catch (e) {
+      console.error(`定位失败: ${e}`);
+    }
+  }
+  if (lat != null && lon != null) return await buildNearbyHTML(lat, lon);
+  return pageShell(`${now}<div class="card"><div class="muted">定位失败，也没有收藏的站点。<br>点上面“🚏 搜索站点”查一个站，或去“💟 收藏”添加。</div></div>`);
+}
+
+async function buildStopHTML(stopCode) {
+  const busStops = readCache("busStops");
+  const stopInfo = busStops.find(s => s.BusStopCode === stopCode);
+  if (!stopInfo) return pageShell(`<div class="card">未找到该站点</div>`);
+  const favs = readFavorites();
+  const favIdx = favs.findIndex(f => f.stopCode === stopCode);
+  const favBtn = favIdx >= 0
+    ? `<a class="btn" href="${actionLink("fav-form", { idx: favIdx })}">💟 编辑本站收藏</a>`
+    : `<a class="btn green" href="${actionLink("fav-form", { stop: stopCode, name: stopInfo.Description })}">💟 收藏本站</a>`;
+  return pageShell(`<div class="topbar">${favBtn}</div>${await stopSectionHTML(stopInfo.Description, stopCode, null)}`);
+}
+
+async function buildBusHTML(busCode) {
+  const busRoutes = readCache("busRoutes");
+  const busStops = readCache("busStops");
+  const matched = busRoutes
+    .filter(r => r.ServiceNo === busCode)
+    .sort((a, b) => a.Direction - b.Direction || a.StopSequence - b.StopSequence);
+  if (!matched.length) return pageShell(`<div class="card">未找到该巴士的路线信息</div>`);
+  let rows = "";
+  for (const route of matched) {
+    const stopInfo = busStops.find(s => s.BusStopCode === route.BusStopCode);
+    const name = stopInfo ? stopInfo.Description : "未知站点";
+    rows += `<tr><td><a class="rowlink" href="${actionLink("stop", { code: route.BusStopCode })}">${htmlEscape(route.BusStopCode)}</a></td><td>${htmlEscape(name)}</td></tr>`;
+  }
+  return pageShell(`<div class="card"><div class="stop">🚌 ${htmlEscape(busCode)} 路线</div><table class="arr"><tr><th>站点代码</th><th>站点名称</th></tr>${rows}</table></div>`);
+}
+
+async function buildFavoritesHTML() {
+  const favs = readFavorites();
+  const canDrag = favs.length > 1;
+  let body = `<div class="card"><div class="muted">💡 点一下巴士号码，可以单独停用 / 启用那路巴士，不用删除；${canDrag ? "按住每条右边的 ⠿ 上下拖动，可以调整显示顺序，首页和小组件都按这个顺序显示。" : ""}</div></div>`;
+  if (!favs.length) {
+    body += `<div class="card"><div class="muted">还没有收藏。点下面“＋ 添加收藏”，填站名、站点号码和巴士号码就行。</div></div>`;
+  } else {
+    body += `<div id="fav-list">`;
+    for (let i = 0; i < favs.length; i++) {
+      const f = favs[i];
+      const off = f.disabledBuses || [];
+      const title = f.name || f.stopCode || "未命名站点";
+      const tag = f.enabled ? `<span class="tag">启用中</span>` : `<span class="tag off">已停用</span>`;
+      const toggleBtn = f.enabled
+        ? `<a class="btn gray" href="${actionLink("toggle-fav-enabled", { idx: i })}">⏸️ 停用</a>`
+        : `<a class="btn green" href="${actionLink("toggle-fav-enabled", { idx: i })}">✅ 启用</a>`;
+      const viewBtn = f.stopCode ? `<a class="btn" href="${actionLink("favstop", { idx: i })}">查看</a>` : "";
+      const handle = canDrag ? `<span class="drag-handle">⠿</span>` : "";
+      const chips = f.busCodes.map(b => `<a class="buschip${off.includes(b) ? " off" : ""}" href="${actionLink("toggle-fav-bus", { idx: i, bus: b })}">${off.includes(b) ? "⏸️ " : ""}🚌 ${htmlEscape(b)}</a>`).join("");
+      body += `<div class="card fav-card" data-idx="${i}">
+        <div class="stop fav-title"><span>${htmlEscape(title)} ${tag}</span>${handle}</div>
+        <div class="muted" style="margin-bottom:8px">${f.stopCode ? `站点号码 ${htmlEscape(f.stopCode)}` : "旧版收藏，请点编辑补上站点号码"}</div>
+        ${chips ? `<div style="margin-bottom:4px">${chips}</div>` : ""}
+        <div class="topbar" style="margin-bottom:0">
+          ${viewBtn}${toggleBtn}
+          <a class="btn" href="${actionLink("fav-form", { idx: i })}">编辑</a>
+          <a class="btn red" href="${actionLink("remove-favorite", { idx: i })}">删除</a>
+        </div>
+      </div>`;
+    }
+    body += `</div>`;
+    if (canDrag) body += dragScriptHTML();
+  }
+  body += `<div class="topbar" style="margin-top:12px"><a class="btn green" href="${actionLink("fav-form")}">＋ 添加收藏</a></div>`;
+  return pageShell(body);
+}
+
+function dragScriptHTML() {
+  return `<script>
+(function() {
+  var list = document.getElementById('fav-list');
+  if (!list) return;
+  var cards = Array.prototype.slice.call(list.querySelectorAll('.fav-card'));
+  if (cards.length < 2) return;
+  var drag = null;
+  function targetIndex() {
+    var center = drag.el.offsetTop + drag.el.offsetHeight / 2 + drag.dy;
+    var t = 0;
+    cards.forEach(function(c, i) {
+      if (i === drag.idx) return;
+      if (center > c.offsetTop + c.offsetHeight / 2) t++;
+    });
+    return t;
+  }
+  function markTarget(t) {
+    cards.forEach(function(c) { c.classList.remove('drop-before'); c.classList.remove('drop-after'); });
+    if (t === drag.idx) return;
+    if (t >= cards.length - 1 && drag.idx < cards.length - 1) {
+      cards[cards.length - 1].classList.add('drop-after');
+    } else {
+      cards[t < drag.idx ? t : t + 1].classList.add('drop-before');
+    }
+  }
+  function onStart(e) {
+    var h = e.target && e.target.closest ? e.target.closest('.drag-handle') : null;
+    if (!h) return;
+    var el = h.closest('.fav-card');
+    if (!el) return;
+    e.preventDefault();
+    drag = { el: el, idx: Number(el.getAttribute('data-idx')), startY: e.touches[0].clientY, dy: 0 };
+    el.classList.add('dragging');
+  }
+  function onMove(e) {
+    if (!drag) return;
+    e.preventDefault();
+    drag.dy = e.touches[0].clientY - drag.startY;
+    drag.el.style.transform = 'translateY(' + drag.dy + 'px)';
+    markTarget(targetIndex());
+  }
+  function onEnd() {
+    if (!drag) return;
+    var from = drag.idx;
+    var to = targetIndex();
+    drag.el.classList.remove('dragging');
+    drag.el.style.transform = '';
+    cards.forEach(function(c) { c.classList.remove('drop-before'); c.classList.remove('drop-after'); });
+    drag = null;
+    if (to !== from) {
+      var a = document.createElement('a');
+      a.href = 'busgo://move-fav?from=' + from + '&to=' + to;
+      document.body.appendChild(a);
+      a.click();
+    }
+  }
+  list.addEventListener('touchstart', onStart, { passive: false });
+  list.addEventListener('touchmove', onMove, { passive: false });
+  list.addEventListener('touchend', onEnd);
+  list.addEventListener('touchcancel', onEnd);
+})();
+</script>`;
+}
+
+function buildFavFormHTML(params = {}) {
+  const favs = readFavorites();
+  const idx = params.idx != null && params.idx !== "" ? Number(params.idx) : null;
+  const existing = idx != null && favs[idx] ? favs[idx] : null;
+  const name = params.name ?? (existing ? existing.name : "");
+  const stop = params.stop ?? (existing ? existing.stopCode : "");
+  const buses = params.buses ?? (existing ? existing.busCodes.join(", ") : "");
+  const title = existing ? "编辑收藏" : "添加收藏";
+  return pageShell(`<div class="card">
+    <div class="stop">${title}</div>
+    <form method="get" action="${ACTION_SCHEME}save-favorite">
+      ${existing ? `<input type="hidden" name="idx" value="${idx}">` : ""}
+      <label class="f">站名</label>
+      <input type="text" name="name" value="${htmlEscape(name)}" placeholder="例如 🏠Blk 236">
+      <label class="f">站点号码 *</label>
+      <input type="text" name="stop" value="${htmlEscape(stop)}" placeholder="例如 59241" inputmode="numeric">
+      <label class="f">巴士号码 *（多个用逗号隔开）</label>
+      <input type="text" name="buses" value="${htmlEscape(buses)}" placeholder="例如 804, 812">
+      <div class="topbar" style="margin-top:12px"><button class="btn green" type="submit">保存</button></div>
+    </form>
+  </div>
+  <div class="topbar"><a class="btn gray" href="${actionLink("favorites")}">取消</a></div>`);
+}
+
+function buildSearchFormHTML(view = {}) {
+  const hist = readSearchHistory();
+  let histHTML = "";
+  if (hist.length) {
+    const chips = hist.map((h, i) => {
+      const label = h.type === "bus" ? `🚌 ${htmlEscape(h.code)}` : `🚏 ${htmlEscape(h.code)}`;
+      return `<span class="hist-chip"><a class="rowlink" href="${actionLink("search-history", { code: h.code, type: h.type })}">${label}</a><a class="hist-del" href="${actionLink("remove-history", { idx: i })}">✕</a></span>`;
+    }).join("");
+    histHTML = `<div class="card"><div class="stop">搜索历史</div><div class="hist-wrap">${chips}</div><div class="topbar" style="margin-top:10px"><a class="btn gray" href="${actionLink("clear-history")}">清空全部</a></div></div>`;
+  }
+  return pageShell(`<div class="card">
+    <div class="stop">搜索</div>
+    <form method="get" action="${ACTION_SCHEME}do-search">
+      <label class="f">站点代码或巴士号码</label>
+      <input type="text" name="code" value="" placeholder="例如 59241 或 804">
+      ${view.hint ? `<div class="warn">${htmlEscape(view.hint)}</div>` : ""}
+      <div class="topbar" style="margin-top:12px"><button class="btn green" type="submit">搜索</button></div>
+    </form>
+  </div>
+  ${histHTML}
+  <div class="topbar"><a class="btn gray" href="${actionLink("back")}">取消</a></div>`);
+}
+
+async function buildFavStopHTML(idx) {
+  const favs = readFavorites();
+  const fav = favs[idx];
+  if (!fav || !fav.stopCode) return pageShell(`<div class="card">未找到该收藏</div>`);
+  const busStops = readCache("busStops");
+  return pageShell(await stopSectionHTML(favoriteDisplayName(fav, busStops), fav.stopCode, enabledBusCodes(fav)));
+}
+
+async function buildNearbyHTML(latitude, longitude) {
+  const busStops = readCache("busStops");
+  const nearest = getNearestBusStops(latitude, longitude, busStops);
+  const now = `<div class="now">${htmlEscape(new Date().toLocaleString())}</div>`;
+  if (!nearest.length) return pageShell(`${now}<div class="card">未找到附近站点</div>`);
+  let rows = "";
+  for (const stop of nearest) {
+    rows += await stopRowsHTML(`${stop.Description} - ${(stop.distance * 1000).toFixed(0)} m`, stop.BusStopCode, null);
+  }
+  return pageShell(`${now}<div class="section">🛰️ 附近站点</div><div class="card"><table class="arr">${ARR_HEAD_ROW}${rows}</table></div>`);
+}
+
+async function buildDetailHTML(busstop, stopCode, busCode) {
+  const busTimes = getFirstLastBusTimes(stopCode, busCode);
+  const busRoute = getBusRoute(busCode);
+  if (!busTimes) return pageShell(`<div class="card">未找到该巴士的首末班车时间</div>`);
+  let routeRows = "";
+  for (const route of busRoute) {
+    const cls = route.busStopCode === stopCode ? ` class="route-now"` : "";
+    routeRows += `<tr><td${cls}><a class="rowlink" href="${actionLink("stop", { code: route.busStopCode })}">${htmlEscape(route.busStopCode)}</a></td><td${cls}>${htmlEscape(route.stopName)}</td></tr>`;
+  }
+  return pageShell(`<div class="card">
+    <div class="detail-title">站点: ${htmlEscape(busstop)} (${htmlEscape(stopCode)})</div>
+    <div class="detail-title">巴士: ${htmlEscape(busTimes.serviceNo)}</div>
+    <div class="kv">🗓️ 工作日: ${htmlEscape(busTimes.weekday)}<br>🗓️ 星期六: ${htmlEscape(busTimes.saturday)}<br>🗓️ 星期日: ${htmlEscape(busTimes.sunday)}</div>
+  </div>
+  <div class="section">—— 巴士完整路线 ——</div>
+  <div class="card"><table class="arr"><tr><th>站点代码</th><th>站点名称</th></tr>${routeRows}</table></div>`);
+}
+
+const webview = new WebView();
+
+webview.shouldAllowRequest = (request) => {
+  const url = request.url || "";
+  if (!url.startsWith(ACTION_SCHEME)) return true;
+  handleAction(url).catch(e => console.error("处理点击出错:", e));
+  return false;
+};
+
+function parseAction(url) {
+  const rest = url.slice(ACTION_SCHEME.length);
+  const [action, query = ""] = rest.split("?");
+  const params = {};
+  if (query) {
+    for (const pair of query.split("&")) {
+      const [k, v = ""] = pair.split("=");
+      try { params[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, " ")); } catch (e) { params[k] = v; }
+    }
+  }
+  return { action, params };
+}
+
+async function handleAction(url) {
+  const { action, params } = parseAction(url);
+  if (action === "refresh") {
+    await renderCurrentView();
+  } else if (action === "update") {
+    await showLoadingAndFetchData(
+      true,
+      async () => { await renderCurrentView(); },
+      fetchAllData,
+      fm,
+      updateTimeCachePath
+    );
+  } else if (action === "clear") {
+    await clearCache();
+  } else if (action === "nearby") {
+    try {
+      const loc = await Location.current();
+      currentView = { mode: "nearby", latitude: loc.latitude, longitude: loc.longitude };
+      await renderCurrentView();
+    } catch (error) {
+      console.error(`定位失败: ${error}`);
+      let failAlert = new Alert();
+      failAlert.title = Script.name();
+      failAlert.message = `定位失败: ${error}: \n请稍候再试！`;
+      failAlert.addCancelAction("取消");
+      await failAlert.presentAlert();
+    }
+  } else if (action === "search") {
+    currentView = { mode: "search-form" };
+    await renderCurrentView();
+  } else if (action === "do-search") {
+    const code = (params.code || "").trim();
+    if (!code) {
+      currentView = { mode: "search-form", hint: "请先输入站点代码或巴士号码" };
+    } else {
+      const type = inferSearchType(code);
+      addSearchHistory(code, type);
+      currentView = type === "bus" ? { mode: "bus", busCode: code } : { mode: "stop", stopCode: code };
+    }
+    await renderCurrentView();
+  } else if (action === "search-history") {
+    const code = (params.code || "").trim();
+    if (code) {
+      const type = params.type === "bus" ? "bus" : "stop";
+      addSearchHistory(code, type);
+      currentView = type === "bus" ? { mode: "bus", busCode: code } : { mode: "stop", stopCode: code };
+      await renderCurrentView();
+    }
+  } else if (action === "remove-history") {
+    const hist = readSearchHistory();
+    const idx = Number(params.idx);
+    if (!isNaN(idx) && hist[idx]) { hist.splice(idx, 1); saveSearchHistory(hist); }
+    currentView = { mode: "search-form" };
+    await renderCurrentView();
+  } else if (action === "clear-history") {
+    saveSearchHistory([]);
+    currentView = { mode: "search-form" };
+    await renderCurrentView();
+  } else if (action === "favorite" || action === "back") {
+    currentView = { mode: "main" };
+    await renderCurrentView();
+  } else if (action === "favorites") {
+    currentView = { mode: "favorites" };
+    await renderCurrentView();
+  } else if (action === "fav-form") {
+    currentView = { mode: "fav-form", idx: params.idx, name: params.name, stop: params.stop, buses: params.buses };
+    await renderCurrentView();
+  } else if (action === "save-favorite") {
+    const stop = (params.stop || "").trim();
+    const buses = [...new Set((params.buses || "").split(/[,，、\s]+/).map(b => b.trim()).filter(Boolean))];
+    const name = (params.name || "").trim();
+    if (!stop || !buses.length) {
+      let alert = new Alert();
+      alert.title = Script.name();
+      alert.message = "请填写站点号码和至少一路巴士号码。";
+      alert.addCancelAction("知道了");
+      await alert.presentAlert();
+      currentView = { mode: "fav-form", idx: params.idx, name, stop, buses: params.buses || "" };
+      await renderCurrentView();
+    } else {
+      const favs = readFavorites();
+      const entry = { name, stopCode: stop, busCodes: buses, enabled: true, disabledBuses: [] };
+      const idx = params.idx != null && params.idx !== "" ? Number(params.idx) : null;
+      const mergeInto = (target) => {
+        target.busCodes = [...new Set([...target.busCodes, ...buses])];
+        if (!target.name && name) target.name = name;
+      };
+      if (idx != null && favs[idx]) {
+        entry.enabled = favs[idx].enabled;
+        entry.disabledBuses = (favs[idx].disabledBuses || []).filter(b => buses.includes(b));
+        const dup = favs.findIndex((f, i) => i !== idx && f.stopCode === stop);
+        if (dup >= 0) {
+          const gone = favs[idx];
+          mergeInto(favs[dup]);
+          const keepOff = (gone.disabledBuses || []).filter(b => favs[dup].busCodes.includes(b));
+          favs[dup].disabledBuses = [...new Set([...(favs[dup].disabledBuses || []), ...keepOff])];
+          favs.splice(idx, 1);
+        } else {
+          favs[idx] = entry;
+        }
+      } else {
+        const existing = favs.findIndex(f => f.stopCode === stop);
+        if (existing >= 0) mergeInto(favs[existing]);
+        else favs.push(entry);
+      }
+      saveFavorites(favs);
+      currentView = { mode: "favorites" };
+      await renderCurrentView();
+    }
+  } else if (action === "remove-favorite") {
+    const favs = readFavorites();
+    const idx = Number(params.idx);
+    if (!isNaN(idx) && favs[idx]) {
+      favs.splice(idx, 1);
+      saveFavorites(favs);
+    }
+    currentView = { mode: "favorites" };
+    await renderCurrentView();
+  } else if (action === "toggle-fav-enabled") {
+    const favs = readFavorites();
+    const idx = Number(params.idx);
+    if (!isNaN(idx) && favs[idx]) {
+      favs[idx].enabled = !favs[idx].enabled;
+      saveFavorites(favs);
+    }
+    currentView = { mode: "favorites" };
+    await renderCurrentView();
+  } else if (action === "toggle-fav-bus") {
+    const favs = readFavorites();
+    const idx = Number(params.idx);
+    const bus = params.bus;
+    if (!isNaN(idx) && favs[idx] && bus) {
+      const off = favs[idx].disabledBuses || [];
+      const i = off.indexOf(bus);
+      if (i >= 0) off.splice(i, 1);
+      else off.push(bus);
+      favs[idx].disabledBuses = off;
+      saveFavorites(favs);
+    }
+    currentView = { mode: "favorites" };
+    await renderCurrentView();
+  } else if (action === "move-fav") {
+    const favs = readFavorites();
+    const from = Number(params.from);
+    const to = Number(params.to);
+    if (!isNaN(from) && !isNaN(to) && favs[from] && to >= 0 && to < favs.length) {
+      const item = favs.splice(from, 1)[0];
+      favs.splice(to, 0, item);
+      saveFavorites(favs);
+    }
+    currentView = { mode: "favorites" };
+    await renderCurrentView();
+  } else if (action === "toggle-fav-stop-bus") {
+    const stop = params.stop;
+    const bus = params.bus;
+    const name = canonicalStopName(stop, (params.name || "").trim());
+    if (stop && bus) {
+      const favs = readFavorites();
+      const entry = favs.find(f => f.stopCode === stop);
+      if (entry && entry.busCodes.includes(bus)) {
+        entry.busCodes = entry.busCodes.filter(b => b !== bus);
+        entry.disabledBuses = (entry.disabledBuses || []).filter(b => b !== bus);
+        if (!entry.busCodes.length) favs.splice(favs.indexOf(entry), 1);
+        saveFavorites(favs);
+      } else if (entry) {
+        entry.busCodes.push(bus);
+        entry.disabledBuses = (entry.disabledBuses || []).filter(b => b !== bus);
+        if (!entry.name && name) entry.name = name;
+        saveFavorites(favs);
+      } else {
+        favs.push({ name, stopCode: stop, busCodes: [bus], enabled: true, disabledBuses: [] });
+        saveFavorites(favs);
+      }
+      if (currentView.mode === "favstop" && !readFavorites().some(f => f.stopCode === stop)) {
+        currentView = { mode: "favorites" };
+      }
+    }
+    await renderCurrentView();
+  } else if (action === "favstop") {
+    currentView = { mode: "favstop", idx: Number(params.idx) };
+    await renderCurrentView();
+  } else if (action === "stop") {
+    currentView = { mode: "stop", stopCode: params.code };
+    await renderCurrentView();
+  } else if (action === "bus") {
+    currentView = { mode: "bus", busCode: params.code };
+    await renderCurrentView();
+  } else if (action === "detail") {
+    currentView = { mode: "detail", busstop: params.name, stopCode: params.stop, busCode: params.bus };
+    await renderCurrentView();
+  } else if (action === "mrt") {
+    await showMRTLines(readCache);
+  } else if (action === "exit") {
+    Safari.open(URLScheme.forRunningScript() + "&exit=true");
   }
 }
 
+async function renderCurrentView() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    repairFavoriteNames();
+    let html;
+    if (currentView.mode === "stop") html = await buildStopHTML(currentView.stopCode);
+    else if (currentView.mode === "bus") html = await buildBusHTML(currentView.busCode);
+    else if (currentView.mode === "favorites") html = await buildFavoritesHTML();
+    else if (currentView.mode === "fav-form") html = buildFavFormHTML(currentView);
+    else if (currentView.mode === "search-form") html = buildSearchFormHTML(currentView);
+    else if (currentView.mode === "favstop") html = await buildFavStopHTML(currentView.idx);
+    else if (currentView.mode === "nearby") html = await buildNearbyHTML(currentView.latitude, currentView.longitude);
+    else if (currentView.mode === "detail") html = await buildDetailHTML(currentView.busstop, currentView.stopCode, currentView.busCode);
+    else html = await buildMainHTML();
+    await webview.loadHTML(html);
+  } catch (error) {
+    console.error("渲染页面时出错:", error);
+    await webview.loadHTML(pageShell(`<div class="card">页面加载出错：${htmlEscape(error.message || error)}</div>`));
+  } finally {
+    rendering = false;
+  }
+}
+
+async function startHTMLUI() {
+  await renderCurrentView();
+  webview.present(true);
+  const timer = new Timer();
+  timer.repeats = true;
+  timer.timeInterval = 20000; // 20秒刷新
+  timer.schedule(() => {
+    if (!["main", "nearby", "stop", "favstop"].includes(currentView.mode)) return;
+    renderCurrentView().catch(e => console.error("自动刷新出错:", e));
+  });
+}
 function getFirstLastBusTimes(stopCode, busCode) {
   const busRoutes = readCache("busRoutes");
   const matchedRoute = busRoutes.find(
@@ -648,72 +1117,6 @@ function getBusRoute(busCode) {
       stopName: stopInfo ? stopInfo.Description : "未知站点"
     };
   });
-}
-
-async function showBusFirstLastTimes(busstop, stopCode, busCode) {
-  const busTimes = getFirstLastBusTimes(stopCode, busCode);
-  const busRoute = getBusRoute(busCode);
-
-  if (!busTimes) {
-    table.addRow(new UITableRow().addText("未找到该巴士的首末班车时间"));
-    return;
-  }
-
-  let tableFLT = new UITable();
-  tableFLT.showSeparators = true;
-
-  const stopRow = new UITableRow();
-  stopRow.addText(`站点: ${busstop} (${stopCode})`).widthWeight = 50;
-  tableFLT.addRow(stopRow);
-
-  const busRow = new UITableRow();
-  busRow.addText(`巴士: ${busTimes.serviceNo}`).widthWeight = 50;
-  tableFLT.addRow(busRow);
-
-  [
-    ["🗓️ 工作日", busTimes.weekday],
-    ["🗓️ 星期六", busTimes.saturday],
-    ["🗓️ 星期日", busTimes.sunday]
-  ].forEach(([label, time]) => {
-    const row = new UITableRow();
-    row.addText(`${label}: ${time}`);
-    tableFLT.addRow(row);
-  });
-
-  const separatorRow = new UITableRow();
-  separatorRow.isHeader = true;
-  separatorRow.addText("—— 巴士完整路线 ——").centerAligned();
-  tableFLT.addRow(separatorRow);
-
-  const headerRow = new UITableRow();
-  headerRow.addText("站点代码").widthWeight = 30;
-  headerRow.addText("站点名称").widthWeight = 70;
-  tableFLT.addRow(headerRow);
-
-  for (const route of busRoute) {
-    const row = new UITableRow();
-
-    row.onSelect = async () => {
-      await createTable(route.busStopCode);
-      table.present(true);
-    };
-
-    let stopCodeCell = row.addText(route.busStopCode);
-    let stopNameCell = row.addText(route.stopName);
-
-    stopCodeCell.widthWeight = 30;
-    stopNameCell.widthWeight = 70;
-
-    if (route.busStopCode === stopCode) {
-      stopCodeCell.titleFont = Font.boldSystemFont(17);
-      stopNameCell.titleFont = Font.boldSystemFont(17);
-      stopCodeCell.titleColor = Color.blue();
-      stopNameCell.titleColor = Color.blue();
-    }
-    tableFLT.addRow(row);
-  }
-  tableFLT.addRow(backRow);
-  tableFLT.present(true);
 }
 
 async function getArrivalInfoForStop(stopCode, busCodes) {
@@ -782,8 +1185,18 @@ async function createWidget() {
   updateTime.textColor = Color.white();
 
   widget.addSpacer(5);
-
-  for (const { busstop, stopCode, busCodes } of myBusCodes) {
+  
+  const favStops = enabledFavorites();
+  if (!favStops.length) {
+    const hint = widget.addText("💟 没有收藏的站点，请在 App 里添加");
+    hint.font = Font.systemFont(14);
+    hint.textColor = Color.white();
+  }
+  for (const fav of favStops) {
+    const busstop = favoriteDisplayName(fav, null);
+    const stopCode = fav.stopCode;
+    const busCodes = enabledBusCodes(fav);
+    if (!busCodes.length) continue;
     const stopArrivalInfo = await getStopArrivalInfo(stopCode);
     const stopTitle = widget.addText(`🚏${busstop} (${stopCode})`);
     stopTitle.font = Font.mediumSystemFont(14);
@@ -907,22 +1320,35 @@ if (fm.isFileStoredIniCloud(path)) await fm.downloadFileFromiCloud(path);
 }
 
 if (config.runsInWidget) {
-  await checkAndFetchData(false);
-  let widget = await createWidget();
+  await checkAndFetchData(false).catch(e => console.error("小组件更新数据失败:", e));
+  let widget;
+  try {
+    widget = await createWidget();
+  } catch (e) {
+    console.error("小组件生成失败:", e);
+    widget = new ListWidget();
+    const g = new LinearGradient();
+    g.locations = [0, 1];
+    g.colors = [new Color("#6CC6CB"), new Color("#0090FF")];
+    widget.backgroundGradient = g;
+    const t = widget.addText("🚌 巴士到站信息");
+    t.font = Font.boldSystemFont(16);
+    t.textColor = Color.white();
+    widget.addSpacer(5);
+    const h = widget.addText("小组件加载失败，打开 App 看一下");
+    h.font = Font.systemFont(14);
+    h.textColor = Color.white();
+  }
   Script.setWidget(widget);
-} else {
-  let widget = await createWidget();
-  //  widget.presentLarge();
-
+} else if (args.queryParameters.exit) {
+  // 退出按钮重新运行本脚本时带 exit=true，只为关闭之前打开的 WebView，不做任何事
+} else if (args.queryParameters.widget) {
+  // 软件内测试小组件：用 Safari 打开 scriptable:///run/BusGo%20HTML?widget=1
   await checkAndFetchData(false);
-  await createTable();
-  table.present(true);
-
-  const timer = new Timer();
-  timer.repeats = true;
-  timer.timeInterval = 20000; // 20秒刷新
-  timer.schedule(() => {
-    createTable(currentStopCode, currentBusCode, currentUseLocation);
-  });
+  let widget = await createWidget();
+  await widget.presentExtraLargePortrait();
+} else {
+  await checkAndFetchData(false);
+  await startHTMLUI();
 }
 Script.complete();
