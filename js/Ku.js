@@ -673,7 +673,7 @@ async function showLoadingAndFetchData(
           display: flex;
           justify-content: center;
           align-items: center;
-          height: 100vh;
+          height: 60vh;
           flex-direction: column;
           background-color: var(--bg-color);
           overflow: hidden; /* 禁止滚动 */
