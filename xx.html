@@ -1,271 +1,506 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>星星 Happy Birthday!</title>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            background: linear-gradient(to bottom, #87CEFA, white);
-        }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>生日快乐 · Happy Birthday</title>
+  <style>
+    :root {
+      --bg-1: #1b1035;
+      --bg-2: #4b236f;
+      --bg-3: #ff7aa2;
+      --card: rgba(255, 255, 255, 0.14);
+      --card-border: rgba(255, 255, 255, 0.22);
+      --text: #fff;
+      --muted: rgba(255, 255, 255, 0.78);
+      --accent: #ffd166;
+      --shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+    }
 
-        #slideshow {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-        }
+    * { box-sizing: border-box; }
 
-        #slideshow img {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            max-width: 100%;
-            max-height: 100%;
-            object-fit: contain;
-            opacity: 0;
-            transition: opacity 1s ease-in-out;
-        }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 20% 15%, var(--bg-3), transparent 34%),
+                  radial-gradient(circle at 85% 25%, #6d5dfc, transparent 32%),
+                  linear-gradient(160deg, var(--bg-1), var(--bg-2) 55%, #24123d);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
 
-        #birthdayWishes {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            color: white;
-            z-index: 2;
-            text-align: left;
-        }
+    #confetti, #stars {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
 
-        #birthdayWishes p {
-            margin-top: 20px;
-        }
+    .stage {
+      position: relative;
+      z-index: 2;
+      width: min(1080px, 92vw);
+      height: 100%;
+      margin: 0 auto;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 18px;
+      padding: clamp(18px, 4vw, 34px) 0;
+    }
 
-        #controls {
-            position: absolute;
-            top: 50%;
-            right: 20px;
-            transform: translateY(-50%);
-            text-align: center;
-            z-index: 1;
-        }
+    header {
+      text-align: center;
+      animation: fadeDown 0.9s ease both;
+    }
 
-        button {
-            display: block;
-            margin: 10px auto;
-            padding: 10px 20px;
-            font-size: 16px;
-            cursor: pointer;
-        }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border: 1px solid var(--card-border);
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 14px;
+      letter-spacing: 0.08em;
+    }
 
-        audio {
-            display: none;
-        }
+    h1 {
+      margin: 14px 0 8px;
+      font-size: clamp(34px, 7vw, 64px);
+      line-height: 1.08;
+      letter-spacing: 0.04em;
+      text-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    }
 
-        #audioTime {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            color: white;
-            font-size: 14px;
-        }
+    .wish {
+      margin: 0 auto;
+      max-width: 620px;
+      color: var(--muted);
+      font-size: clamp(15px, 2.4vw, 19px);
+      line-height: 1.8;
+    }
 
-        .slide-up {
-            transition: transform 1s ease-in-out;
-            transform: translateY(100%);
-        }
+    .showcase {
+      position: relative;
+      min-height: 320px;
+      display: grid;
+      place-items: center;
+      animation: fadeUp 0.9s 0.15s ease both;
+    }
 
-        .slide-down {
-            transition: transform 1s ease-in-out;
-            transform: translateY(-100%);
-        }
+    .photo-card {
+      position: relative;
+      width: min(720px, 88vw);
+      aspect-ratio: 4 / 3;
+      border-radius: 28px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow);
+    }
 
-        .flip {
-            transition: transform 1s ease-in-out;
-            transform: rotateY(180deg);
-        }
+    .photo-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transform: scale(1.06);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+    }
 
-        #dotContainer {
-            position: absolute;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 1;
-        }
+    .photo-card img.active {
+      opacity: 1;
+      transform: scale(1);
+    }
 
-        .dot {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background-color: rgba(255, 255, 255, 0.5);
-            margin: 0 5px;
-            cursor: pointer;
-        }
+    .photo-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(18, 8, 36, 0.45), transparent 42%);
+      pointer-events: none;
+    }
 
-        .dot.active {
-            background-color: white;
-        }
-    </style>
+    .caption {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      bottom: 20px;
+      z-index: 2;
+      font-size: clamp(17px, 3vw, 24px);
+      font-weight: 700;
+      text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    .dots {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 9px;
+      z-index: 3;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.42);
+      cursor: pointer;
+      transition: background 0.25s ease, transform 0.25s ease;
+    }
+
+    .dot.active {
+      background: var(--accent);
+      transform: scale(1.25);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      animation: fadeUp 0.9s 0.3s ease both;
+    }
+
+    button {
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 16px;
+      padding: 12px 16px;
+      min-width: 52px;
+      font-size: 18px;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    button:hover { transform: translateY(-2px); background: rgba(255, 255, 255, 0.22); }
+    button:active { transform: translateY(0); }
+
+    .music-panel {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      background: var(--card);
+      backdrop-filter: blur(12px);
+      max-width: min(560px, 88vw);
+    }
+
+    .track {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .time {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      min-width: 82px;
+      text-align: right;
+    }
+
+    .balloon {
+      position: fixed;
+      bottom: -120px;
+      width: 42px;
+      height: 56px;
+      border-radius: 50% 50% 46% 46%;
+      background: var(--balloon-color, var(--accent));
+      opacity: 0.85;
+      animation: floatUp linear infinite;
+      z-index: 1;
+    }
+
+    .balloon::after {
+      content: "";
+      position: absolute;
+      bottom: -18px;
+      left: 50%;
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    @keyframes floatUp {
+      from { transform: translateY(0) rotate(-3deg); }
+      to { transform: translateY(-115vh) rotate(4deg); }
+    }
+
+    @keyframes fadeDown {
+      from { opacity: 0; transform: translateY(-18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 640px) {
+      .stage { gap: 12px; }
+      .photo-card { aspect-ratio: 1 / 1; }
+      .music-panel { width: 100%; justify-content: space-between; }
+      .time { min-width: auto; }
+    }
+  </style>
 </head>
-
 <body>
-    <div id="slideshow"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="stars" aria-hidden="true"></div>
 
-    <div id="birthdayWishes">
-        <h1>生日快乐！</h1>
-        <p id="wishText">愿你的生日充满欢乐和祝福！</p>
-    </div>
+  <main class="stage">
+    <header>
+      <div class="eyebrow">🎂 A Very Special Day</div>
+      <h1>生日快乐，愿新岁闪闪发光！</h1>
+      <p class="wish" id="wishText">把温柔的祝福、轻快的旋律和一张张照片，留存在这个特别的日子里。</p>
+    </header>
 
-    <div id="dotContainer"></div>
+    <section class="showcase" aria-label="生日照片轮播">
+      <div class="photo-card">
+        <div class="dots" id="dots"></div>
+        <img id="photo" alt="生日照片">
+        <div class="caption" id="caption"></div>
+      </div>
+    </section>
 
-    <div id="controls">
-        <button onclick="previousImage()">⬅️</button>
-        <button onclick="nextImage()">➡️</button>
-        <button onclick="previousSong()">⏮️</button>
-        <button id="toggleButton" onclick="togglePlayPause()">▶️</button>
-        <button onclick="nextSong()">⏭️</button>
-    </div>
+    <section class="controls" aria-label="轮播与音乐控制">
+      <button id="prevImage" title="上一张">⬅️</button>
+      <button id="nextImage" title="下一张">➡️</button>
+      <div class="music-panel">
+        <button id="prevSong" title="上一首">⏮️</button>
+        <button id="toggleSong" title="播放或暂停">▶️</button>
+        <button id="nextSong" title="下一首">⏭️</button>
+        <span class="track" id="trackName">即将播放生日歌</span>
+        <span class="time" id="timeLabel">00:00 / 00:00</span>
+      </div>
+    </section>
+  </main>
 
-    <audio id="audio">
-        <source src="" type="audio/mpeg">
-    </audio>
+  <audio id="audio" preload="metadata"></audio>
 
-    <div id="audioTime">00:00 / 00:00</div>
+  <script>
+    const slides = [
+      {
+        image: "birthday/birthday_image1.JPEG",
+        wish: "愿你岁岁平安，眼里总有星光，心中常有热爱。"
+      },
+      {
+        image: "birthday/birthday_image2.JPEG",
+        wish: "新的一岁，继续自在奔跑，把喜欢的事一一实现。"
+      },
+      {
+        image: "birthday/birthday_image3.JPEG",
+        wish: "所有美好的期待都慢慢靠近，每一天都有小惊喜。"
+      },
+      {
+        image: "birthday/birthday_image4.jpeg",
+        wish: "愿笑容常在，烦恼退散，日子明亮又温暖。"
+      },
+      {
+        image: "birthday/birthday_image5.jpeg",
+        wish: "身体健康，心情轻盈，想去的地方都能抵达。"
+      },
+      {
+        image: "birthday/birthday_image6.jpeg",
+        wish: "新岁收获勇气与好运，身边常有陪伴和掌声。"
+      },
+      {
+        image: "birthday/birthday_image7.jpeg",
+        wish: "生日快乐！愿这一年被温柔以待，也被自己偏爱。"
+      }
+    ];
 
-    <script>
-        const slideshow = document.getElementById("slideshow");
-        const numberOfImages = 7;
-        let currentIndex = 0;
-        const transitionStyles = ['fade', 'slide', 'zoom', 'slide-up', 'slide-down', 'flip'];
+    const songs = [
+      { title: "Happy Birthday", src: "birthday/happy_birthday_song.mp3" },
+      { title: "稻香 · 周杰伦", src: "birthday/稻香- 周杰伦.mp3" },
+      { title: "全是爱 · 凤凰传奇", src: "birthday/ 全是爱- 凤凰传奇.mp3" },
+      { title: "安河桥 · 宋冬野", src: "birthday/ 安河桥-宋冬野.mp3" },
+      { title: "离别开出花 · 就是南方凯", src: "birthday/ 离别开出花-就是南方凯.mp3" },
+      { title: "绿旋风 · 凤凰传奇", src: "birthday/ 绿旋风- 凤凰传奇.mp3" },
+      { title: "5点20AM · 刀酱", src: "birthday/5点20AM-刀酱.mp3" }
+    ];
 
-        const images = [
-            { src: "birthday/birthday_image1.JPEG", wish: "祝你岁岁平安，年年快乐！" },
-            { src: "birthday_image2.JPEG", wish: "愿你的生日充满欢乐和祝福！" },
-            { src: "birthday/birthday_image3.JPEG", wish: "生日快乐！" },
-            { src: "birthday/birthday_image4.jpeg", wish: "生日快乐！" },
-            { src: "birthday/birthday_image5.jpeg", wish: "生日快乐！" },
-            { src: "birthday/birthday_image6.jpeg", wish: "生日快乐！" },
-            { src: "birthday/birthday_image7.jpeg", wish: "生日快乐！" }
-        ];
+    const photo = document.getElementById("photo");
+    const caption = document.getElementById("caption");
+    const wishText = document.getElementById("wishText");
+    const dots = document.getElementById("dots");
+    const audio = document.getElementById("audio");
+    const trackName = document.getElementById("trackName");
+    const timeLabel = document.getElementById("timeLabel");
 
-        const songs = [
-            "birthday/happy_birthday_song.mp3",
-            "birthday/稻香- 周杰伦.mp3",
-            "birthday/ 全是爱- 凤凰传奇.mp3",
-            "birthday/ 安河桥-宋冬野.mp3",
-            "birthday/ 离别开出花-就是南方凯.mp3",
-            "birthday/ 绿旋风- 凤凰传奇.mp3",
-            "birthday/5点20AM-刀酱.mp3",
-        ];
+    let slideIndex = 0;
+    let songIndex = 0;
+    let slideTimer = null;
 
-        let currentSongIndex = 0;
-        const audio = document.getElementById("audio");
-        const audioTime = document.getElementById("audioTime");
+    function renderSlide(index) {
+      slideIndex = (index + slides.length) % slides.length;
+      const slide = slides[slideIndex];
+      photo.classList.remove("active");
+      photo.onload = () => photo.classList.add("active");
+      photo.src = slide.image;
+      caption.textContent = slide.wish;
+      wishText.textContent = slide.wish;
+      [...dots.children].forEach((dot, i) => dot.classList.toggle("active", i === slideIndex));
+    }
 
-        const dotContainer = document.getElementById("dotContainer");
-        const dots = [];
+    slides.forEach((_, i) => {
+      const dot = document.createElement("button");
+      dot.className = "dot";
+      dot.setAttribute("aria-label", `第 ${i + 1} 张照片`);
+      dot.addEventListener("click", () => {
+        renderSlide(i);
+        restartSlideTimer();
+      });
+      dots.appendChild(dot);
+    });
 
-        for (let i = 0; i < numberOfImages; i++) {
-            const dot = document.createElement("div");
-            dot.className = "dot";
-            dot.addEventListener("click", () => {
-                showImage(i, transitionStyles[Math.floor(Math.random() * transitionStyles.length)]);
-            });
-            dotContainer.appendChild(dot);
-            dots.push(dot);
-        }
+    function formatTime(seconds) {
+      if (!Number.isFinite(seconds)) return "00:00";
+      const min = Math.floor(seconds / 60);
+      const sec = Math.floor(seconds % 60);
+      return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+    }
 
-        function showImage(index, transitionStyle) {
-            const img = document.createElement("img");
-            img.src = images[index].src;
-            img.className = transitionStyle;
-            img.onload = function () {
-                img.style.opacity = 1;
-            };
-            slideshow.innerHTML = "";
-            slideshow.appendChild(img);
-            currentIndex = index;
-            updateDots();
-            updateWish();
-        }
+    function loadSong(index, autoplay = true) {
+      songIndex = (index + songs.length) % songs.length;
+      const song = songs[songIndex];
+      audio.src = song.src;
+      trackName.textContent = song.title;
+      if (autoplay) {
+        audio.play().catch(() => {
+          document.getElementById("toggleSong").textContent = "▶️";
+        });
+      }
+      document.getElementById("toggleSong").textContent = autoplay ? "⏸️" : "▶️";
+    }
 
-        function updateWish() {
-            document.getElementById("wishText").textContent = images[currentIndex].wish;
-        }
+    function restartSlideTimer() {
+      clearInterval(slideTimer);
+      slideTimer = setInterval(() => renderSlide(slideIndex + 1), 5000);
+    }
 
-        function updateDots() {
-            dots.forEach((dot, index) => {
-                dot.classList.toggle("active", index === currentIndex);
-            });
-        }
+    document.getElementById("prevImage").addEventListener("click", () => {
+      renderSlide(slideIndex - 1);
+      restartSlideTimer();
+    });
 
-        function previousImage() {
-            currentIndex = (currentIndex - 1 + numberOfImages) % numberOfImages;
-            const style = transitionStyles[Math.floor(Math.random() * transitionStyles.length)];
-            showImage(currentIndex, style);
-        }
+    document.getElementById("nextImage").addEventListener("click", () => {
+      renderSlide(slideIndex + 1);
+      restartSlideTimer();
+    });
 
-        function nextImage() {
-            currentIndex = (currentIndex + 1) % numberOfImages;
-            const style = transitionStyles[Math.floor(Math.random() * transitionStyles.length)];
-            showImage(currentIndex, style);
-        }
+    document.getElementById("prevSong").addEventListener("click", () => loadSong(songIndex - 1));
+    document.getElementById("nextSong").addEventListener("click", () => loadSong(songIndex + 1));
 
-        function togglePlayPause() {
-            const toggleButton = document.getElementById("toggleButton");
-
-            if (audio.paused) {
-                audio.play();
-                toggleButton.innerHTML = "⏸️";
-            } else {
-                audio.pause();
-                toggleButton.innerHTML = "▶️";
-            }
-        }
-
-        function updateTime() {
-            const currentTime = formatTime(audio.currentTime);
-            const duration = formatTime(audio.duration);
-            audioTime.textContent = `${currentTime} / ${duration}`;
-        }
-
-        function formatTime(time) {
-            const minutes = Math.floor(time / 60);
-            const seconds = Math.floor(time % 60);
-            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-        }
-
-        function previousSong() {
-            currentSongIndex = (currentSongIndex - 1 + songs.length) % songs.length;
-            audio.src = songs[currentSongIndex];
-            audio.play();
-            document.getElementById("toggleButton").innerHTML = "⏸️";
-        }
-
-        function nextSong() {
-            currentSongIndex = (currentSongIndex + 1) % songs.length;
-            audio.src = songs[currentSongIndex];
-            audio.play();
-            document.getElementById("toggleButton").innerHTML = "⏸️";
-        }
-
-        audio.addEventListener('ended', nextSong);
-        audio.addEventListener('timeupdate', updateTime);
-
-        showImage(currentIndex, transitionStyles[0]);
-        audio.src = songs[currentSongIndex];
+    document.getElementById("toggleSong").addEventListener("click", () => {
+      if (audio.paused) {
         audio.play();
+        document.getElementById("toggleSong").textContent = "⏸️";
+      } else {
+        audio.pause();
+        document.getElementById("toggleSong").textContent = "▶️";
+      }
+    });
 
-        setInterval(nextImage, 5000);
-    </script>
+    audio.addEventListener("ended", () => loadSong(songIndex + 1));
+    audio.addEventListener("timeupdate", () => {
+      timeLabel.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+    });
+
+    renderSlide(0);
+    loadSong(0, false);
+    restartSlideTimer();
+
+    const canvas = document.getElementById("confetti");
+    const ctx = canvas.getContext("2d");
+    let pieces = [];
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    function makeConfetti() {
+      const colors = ["#ffd166", "#ff7aa2", "#6d5dfc", "#7ae0c3", "#ffffff"];
+      pieces = Array.from({ length: 90 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        w: 6 + Math.random() * 8,
+        h: 10 + Math.random() * 10,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        speed: 0.6 + Math.random() * 1.6,
+        drift: -0.8 + Math.random() * 1.6,
+        rotation: Math.random() * Math.PI,
+        spin: -0.05 + Math.random() * 0.1
+      }));
+    }
+
+    function drawConfetti() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      pieces.forEach(piece => {
+        piece.y += piece.speed;
+        piece.x += piece.drift;
+        piece.rotation += piece.spin;
+        if (piece.y > canvas.height + 20) {
+          piece.y = -20;
+          piece.x = Math.random() * canvas.width;
+        }
+        ctx.save();
+        ctx.translate(piece.x, piece.y);
+        ctx.rotate(piece.rotation);
+        ctx.fillStyle = piece.color;
+        ctx.fillRect(-piece.w / 2, -piece.h / 2, piece.w, piece.h);
+        ctx.restore();
+      });
+      requestAnimationFrame(drawConfetti);
+    }
+
+    resizeCanvas();
+    makeConfetti();
+    drawConfetti();
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      makeConfetti();
+    });
+
+    const starBox = document.getElementById("stars");
+    for (let i = 0; i < 34; i++) {
+      const star = document.createElement("span");
+      star.style.position = "absolute";
+      star.style.left = `${Math.random() * 100}%`;
+      star.style.top = `${Math.random() * 100}%`;
+      star.style.width = `${2 + Math.random() * 3}px`;
+      star.style.height = star.style.width;
+      star.style.borderRadius = "50%";
+      star.style.background = "rgba(255,255,255,.7)";
+      star.style.animation = `fadeUp ${2 + Math.random() * 3}s ease infinite alternate`;
+      starBox.appendChild(star);
+    }
+
+    const balloonColors = ["#ffd166", "#ff7aa2", "#6d5dfc", "#7ae0c3"];
+    for (let i = 0; i < 9; i++) {
+      const balloon = document.createElement("span");
+      balloon.className = "balloon";
+      balloon.style.left = `${6 + i * 10}%`;
+      balloon.style.animationDuration = `${8 + Math.random() * 8}s`;
+      balloon.style.animationDelay = `${-Math.random() * 10}s`;
+      balloon.style.setProperty("--balloon-color", balloonColors[i % balloonColors.length]);
+      document.body.appendChild(balloon);
+    }
+  </script>
 </body>
 </html>
