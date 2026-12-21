@@ -1,9 +1,6 @@
-// Variables used by Scriptable.
-// These must be at the very top of the file. Do not edit.
-// icon-color: teal; icon-glyph: calendar-alt;
 this.name = "农历";
 this.widget_ID = "js-110";
-this.version = "v3.5";
+this.version = "v3.6";
 
 let installation, calendar;
 await CheckKu();
@@ -11,6 +8,78 @@ await installation(this.widget_ID, this.version);
 
 // 公共工具函数
 const widgetFamily = config.widgetFamily || "large"; /*small, medium, large*/
+
+// ===== 小组件排除设置（只影响小组件，软件内表格不排除）=====
+// 想再排除某类事件，把日历名或标题关键词加进下面两个列表即可。
+// 也可以在编辑小组件时填参数，多个关键词用逗号隔开，例如：节假日,生日
+const WIDGET_EXCLUDE = {
+  calendarKeywords: ["天气", "weather", "气象", "forecast"],
+  titleKeywords: ["天气预报", "weather forecast"],
+  excludeWeather: true, // 自动识别天气事件（天气日历、°温度、天气图标开头等）
+  notifyExcludeWeather: true // 今日提醒也不报天气，避免每天被天气吵
+};
+
+const widgetParameterKeywords = (
+  typeof args !== "undefined" && args.widgetParameter
+    ? String(args.widgetParameter)
+    : ""
+)
+  .split(/[,，、;；\n]/)
+  .map(k => k.trim().toLowerCase())
+  .filter(Boolean);
+
+function eventCalendarTitle(ev) {
+  return (ev && ev.calendar && ev.calendar.title) || "";
+}
+
+function isWeatherEvent(ev) {
+  if (!ev) return false;
+  const title = (ev.title || "").trim();
+  const cal = eventCalendarTitle(ev).toLowerCase();
+  if (["天气", "weather", "气象", "forecast"].some(k => cal.includes(k))) {
+    return true;
+  }
+  if (/[°℃℉]/.test(title)) return true;
+  if (/^(☀|🌤|⛅|🌥|☁|🌦|🌧|⛈|🌩|🌨|❄|🌫|🌪|🌡)/u.test(title)) return true;
+  if (/天气预报|weather forecast/i.test(title)) return true;
+  if (
+    /^(晴|多云|阴天|阴|小雨|中雨|大雨|暴雨|阵雨|雷阵雨|小雪|中雪|大雪|雨夹雪|雾|霾)(转|到|\s|，|,|、|$)/.test(
+      title
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isWidgetExcludedEvent(ev) {
+  if (!ev) return true;
+  const title = (ev.title || "").toLowerCase();
+  const cal = eventCalendarTitle(ev).toLowerCase();
+  if (
+    WIDGET_EXCLUDE.calendarKeywords.some(
+      k => k && cal.includes(String(k).toLowerCase())
+    )
+  ) {
+    return true;
+  }
+  if (
+    WIDGET_EXCLUDE.titleKeywords.some(
+      k => k && title.includes(String(k).toLowerCase())
+    )
+  ) {
+    return true;
+  }
+  if (widgetParameterKeywords.some(k => title.includes(k) || cal.includes(k))) {
+    return true;
+  }
+  if (WIDGET_EXCLUDE.excludeWeather && isWeatherEvent(ev)) return true;
+  return false;
+}
+
+function filterWidgetEvents(events) {
+  return (events || []).filter(ev => !isWidgetExcludedEvent(ev));
+}
 
 function getDateKey(date) {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
@@ -119,11 +188,14 @@ async function getUpcomingEvents(startDate, endDate, maxEventsToShow = 2) {
   try {
     const calendars = await Calendar.forEvents();
     const events = await CalendarEvent.between(startDate, endDate, calendars);
-    return events.slice(0, maxEventsToShow).map(event => ({
-      title: event.title,
-      color: event.calendar.color?.hex || "000000",
-      startDate: event.startDate
-    }));
+    return filterWidgetEvents(events)
+      .slice(0, maxEventsToShow)
+      .map(event => ({
+        title: event.title,
+        color: event.calendar.color?.hex || "000000",
+        calendarTitle: eventCalendarTitle(event),
+        startDate: event.startDate
+      }));
   } catch (error) {
     console.error("获取日历事件失败:", error);
     return [];
@@ -235,8 +307,14 @@ async function createCalendarWidget() {
     console.error("获取月事件失败:" + error);
   }
 
-  // 检查是否需要发送通知
-  await sendNotificationIfNeeded(today, allEvents, widgetFamily);
+  const widgetEvents = filterWidgetEvents(allEvents);
+
+  // 检查是否需要发送通知（天气默认不进今日提醒）
+  await sendNotificationIfNeeded(
+    today,
+    WIDGET_EXCLUDE.notifyExcludeWeather ? widgetEvents : allEvents,
+    widgetFamily
+  );
 
   if (widgetFamily === "small") {
     const contentStack = widget.addStack();
@@ -330,10 +408,10 @@ async function createCalendarWidget() {
     firstDayOfWeek.setDate(currentDay - currentDayOfWeek);
 
     const eventMap = new Map();
-    for (const e of allEvents) {
+    for (const e of widgetEvents) {
       const date = new Date(e.startDate);
       date.setHours(0, 0, 0, 0);
-      const key = date.toISOString().slice(0, 10);
+      const key = getDateKey(date);
       if (!eventMap.has(key)) eventMap.set(key, []);
       eventMap.get(key).push(e);
     }
@@ -370,7 +448,7 @@ async function createCalendarWidget() {
         dayDate.getDate() === today.getDate() &&
         dayDate.getMonth() === today.getMonth();
 
-      const dateKey = dayDate.toISOString().slice(0, 10);
+      const dateKey = getDateKey(dayDate);
       const dayEvents = eventMap.get(dateKey) || [];
 
       // 大单元格
@@ -421,20 +499,11 @@ async function createCalendarWidget() {
 
       if (isToday) WidgetUtils.applyTodayStyle(dayCell);
 
-      let eventOutput = "";
-      if (
-        dayEvents.length > 0 &&
-        !dayEvents[0].calendar.title.includes("生日") &&
-        !dayEvents[0].calendar.title.toLowerCase().includes("birthday")
-      ) {
-        eventOutput += dayEvents[0].title;
-      } else if (
-        dayEvents.length > 1 &&
-        !dayEvents[1].calendar.title.includes("生日") &&
-        !dayEvents[1].calendar.title.toLowerCase().includes("birthday")
-      ) {
-        eventOutput += `\n${dayEvents[1].title}`;
-      }
+      const firstEvent = dayEvents.find(e => {
+        const ct = eventCalendarTitle(e);
+        return !ct.includes("生日") && !ct.toLowerCase().includes("birthday");
+      });
+      let eventOutput = firstEvent ? firstEvent.title : "";
 
       let displayContent = "";
       if (eventOutput) {
@@ -466,7 +535,7 @@ async function createCalendarWidget() {
     weekEnd.setDate(weekStart.getDate() + 6);
     weekEnd.setHours(23, 59, 59, 999);
 
-    const thisWeekEvents = allEvents.filter(
+    const thisWeekEvents = widgetEvents.filter(
       e => e.startDate >= weekStart && e.startDate <= weekEnd
     );
 
@@ -568,7 +637,7 @@ async function createCalendarWidget() {
         dayStart.setHours(0, 0, 0, 0);
         const dayEnd = new Date(date);
         dayEnd.setHours(23, 59, 59, 999);
-        const dayEvents = allEvents.filter(
+        const dayEvents = widgetEvents.filter(
           e =>
             e.startDate >= dayStart &&
             e.startDate <= dayEnd &&
@@ -614,20 +683,11 @@ async function createCalendarWidget() {
 
         if (isToday) WidgetUtils.applyTodayStyle(dateCell);
 
-        let eventOutput = "";
-        if (
-          dayEvents.length > 0 &&
-          !dayEvents[0].calendar.title.includes("生日") &&
-          !dayEvents[0].calendar.title.toLowerCase().includes("birthday")
-        ) {
-          eventOutput += dayEvents[0].title;
-        } else if (
-          dayEvents.length > 1 &&
-          !dayEvents[1].calendar.title.includes("生日") &&
-          !dayEvents[1].calendar.title.toLowerCase().includes("birthday")
-        ) {
-          eventOutput += `\n${dayEvents[1].title}`;
-        }
+        const firstEvent = dayEvents.find(e => {
+          const ct = eventCalendarTitle(e);
+          return !ct.includes("生日") && !ct.toLowerCase().includes("birthday");
+        });
+        let eventOutput = firstEvent ? firstEvent.title : "";
 
         let displayContent = "";
         if (eventOutput) {
@@ -655,7 +715,7 @@ async function createCalendarWidget() {
     const prefixSet = new Set();
     const upcomingEvents = [];
 
-    for (const e of allEvents) {
+    for (const e of widgetEvents) {
       const title = e.title.trim();
       const prefix = title.slice(0, 3);
 
@@ -761,6 +821,7 @@ async function createCalendarWidget() {
   let currentMonth = today.getMonth();
   let viewYear = currentYear;
   let viewMonth = currentMonth;
+  let showWeatherInApp = true; // 软件内默认显示天气，可在表格里点按钮隐藏
 
   async function renderCalendar() {
     table.removeAllRows();
@@ -771,6 +832,7 @@ async function createCalendarWidget() {
     let eventMap = {};
     for (let ev of events) {
       if (ev.title.includes("生日")) continue;
+      if (!showWeatherInApp && isWeatherEvent(ev)) continue;
 
       let d = ev.startDate;
       let key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -853,7 +915,8 @@ async function createCalendarWidget() {
         let key = `${year}-${month}-${day}`;
 
         let lunar = calendar.solar2lunar(year, month, day);
-        let event = eventMap[key]?.[0];
+        let dayList = eventMap[key] || [];
+        let event = dayList.find(ev => !isWeatherEvent(ev)) || dayList[0];
         let lunarText = event && realLen(event.title) <= 10
           ? event.title
           : lunar.IDayCn === "初一"
@@ -875,9 +938,9 @@ async function createCalendarWidget() {
           cell.titleColor = Color.gray();
           cell.subtitleColor = Color.lightGray();
         } else if (isToday) {
-          const blueColor = new Color("#0000FF");
-          cell.titleColor = blueColor;
-          cell.subtitleColor = blueColor;
+          const TodayColor = Color.orange(); // 今天颜色
+          cell.titleColor = TodayColor;
+          cell.subtitleColor = TodayColor;
         } else if (isWeekend) {
           cell.titleColor = Color.red();
           cell.subtitleColor = Color.red();
@@ -906,9 +969,26 @@ async function createCalendarWidget() {
 
     table.addRow(controlRow);
 
+    let weatherRow = new UITableRow();
+    weatherRow.height = 35;
+    let weatherCell = UITableCell.button(
+      showWeatherInApp
+        ? "🌦 天气事件：显示中（点我隐藏）"
+        : "🌦 天气事件：已隐藏（点我显示）"
+    );
+    weatherCell.centerAligned();
+    weatherRow.addCell(weatherCell);
+    table.addRow(weatherRow);
+    weatherCell.onTap = async () => {
+      showWeatherInApp = !showWeatherInApp;
+      await renderCalendar();
+      table.reload();
+    };
+
     if (events.length > 0) {
       let titleSet = new Set();
       for (let ev of events) {
+        if (!showWeatherInApp && isWeatherEvent(ev)) continue;
         let start = ev.startDate;
         let y = start.getFullYear();
         let m = start.getMonth();
@@ -927,9 +1007,40 @@ async function createCalendarWidget() {
         if (titleSet.has(uniqueKey)) continue;
         titleSet.add(uniqueKey);
         let row = new UITableRow();
-        row.height = 25;
+        row.height = 42;
         let datePrefix = `${y}年${m + 1}月${d}日 `;
-        row.addText(datePrefix + ev.title).titleFont = Font.systemFont(16);
+        const timeText = ev.isAllDay
+          ? "全天"
+          : `${String(start.getHours()).padStart(2, "0")}:${String(
+              start.getMinutes()
+            ).padStart(2, "0")}`;
+        const subText = [eventCalendarTitle(ev), timeText]
+          .filter(Boolean)
+          .join(" · ");
+        let listCell = UITableCell.text(datePrefix + ev.title, subText);
+        listCell.titleFont = Font.systemFont(16);
+        listCell.subtitleFont = Font.systemFont(12);
+        listCell.subtitleColor = Color.gray();
+        row.addCell(listCell);
+        row.onSelect = async () => {
+          try {
+            if (typeof Alert === "undefined") return;
+            const alert = new Alert();
+            alert.title = ev.title;
+            alert.message = [
+              datePrefix + timeText,
+              eventCalendarTitle(ev),
+              ev.location || "",
+              ev.notes || ""
+            ]
+              .filter(Boolean)
+              .join("\n");
+            alert.addAction("关闭");
+            await alert.presentAlert();
+          } catch (e) {
+            console.error("显示事件详情失败:" + e);
+          }
+        };
         table.addRow(row);
       }
     }
@@ -963,6 +1074,12 @@ async function createCalendarWidget() {
   }
 
   await renderCalendar();
+
+  if (config.runsInWidget) {
+    const nextRefresh = new Date(today);
+    nextRefresh.setHours(24, 1, 0, 0);
+    widget.refreshAfterDate = nextRefresh;
+  }
 
   return config.runsInWidget
     ? Script.setWidget(widget)
