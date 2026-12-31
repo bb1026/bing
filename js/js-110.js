@@ -3,7 +3,7 @@
 // icon-color: teal; icon-glyph: calendar-alt;
 this.name = "农历";
 this.widget_ID = "js-110";
-this.version = "v3.6";
+this.version = "v3.7";
 
 let installation, calendar;
 await CheckKu();
@@ -19,6 +19,7 @@ const WIDGET_EXCLUDE = {
   calendarKeywords: ["天气", "weather", "气象", "forecast"],
   titleKeywords: ["天气预报", "weather forecast"],
   excludeWeather: true, // 自动识别天气事件（天气日历、°温度、天气图标开头等）
+  showSolarTerms: true, // 小组件显示节气；改 false 隐藏。编辑小组件参数填「节气」也可隐藏
   notifyExcludeWeather: true // 今日提醒也不报天气，避免每天被天气吵
 };
 
@@ -55,6 +56,19 @@ function isWeatherEvent(ev) {
   return false;
 }
 
+const SOLAR_TERMS = ["小寒","大寒","立春","雨水","惊蛰","春分","清明","谷雨","立夏","小满","芒种","夏至","小暑","大暑","立秋","处暑","白露","秋分","寒露","霜降","立冬","小雪","大雪","冬至"];
+function isSolarTermEvent(ev) {
+  if (!ev) return false;
+  const title = (ev.title || "").trim().replace(/节气$/, "");
+  return SOLAR_TERMS.includes(title);
+}
+// 小组件是否显示节气：参数填「节气」隐藏，填「显示节气」显示，否则看上面设置
+const showSolarTermsWidget = widgetParameterKeywords.includes("显示节气")
+  ? true
+  : widgetParameterKeywords.includes("节气")
+  ? false
+  : WIDGET_EXCLUDE.showSolarTerms;
+
 function isWidgetExcludedEvent(ev) {
   if (!ev) return true;
   const title = (ev.title || "").toLowerCase();
@@ -77,6 +91,7 @@ function isWidgetExcludedEvent(ev) {
     return true;
   }
   if (WIDGET_EXCLUDE.excludeWeather && isWeatherEvent(ev)) return true;
+  if (!showSolarTermsWidget && isSolarTermEvent(ev)) return true;
   return false;
 }
 
@@ -349,7 +364,7 @@ async function createCalendarWidget() {
 
     let lunarTextContent = WidgetUtils.getLunarDisplayDate(today);
     if (WidgetUtils.getIsTerm(today)) {
-      lunarTextContent += ` • ${WidgetUtils.getTerm(today)}`;
+      if (showSolarTermsWidget) lunarTextContent += ` • ${WidgetUtils.getTerm(today)}`;
     }
 
     const lunarText = lunarRow.addText(lunarTextContent);
@@ -511,7 +526,7 @@ async function createCalendarWidget() {
       let displayContent = "";
       if (eventOutput) {
         displayContent = eventOutput;
-      } else if (isTerm) {
+      } else if (isTerm && showSolarTermsWidget) {
         displayContent = WidgetUtils.getTerm(dayDate);
       } else {
         displayContent = lunarDisplay;
@@ -519,7 +534,7 @@ async function createCalendarWidget() {
 
       const lunarText = lunarCell.addText(displayContent);
       lunarText.font = Font.mediumSystemFont(14);
-      if (isTerm || eventOutput) {
+      if ((isTerm && showSolarTermsWidget) || eventOutput) {
         lunarText.textColor = COLORS.weekend;
       }
       lunarText.lineLimit = 2;
@@ -579,15 +594,17 @@ async function createCalendarWidget() {
     dayRow.centerAlignContent();
     dayRow.addSpacer();
     const dText = dayRow.addText(formatDate(today) + viewLunar);
-    dText.font = Font.boldSystemFont(18);
+    dText.font = Font.boldSystemFont(16);
     dText.centerAlignText();
     dayRow.addSpacer();
     widget.addSpacer(2);
 
+    const totalRowsEarly = Math.ceil((new Date(year, month, 1).getDay() + daysInMonth) / 7);
+    const cellHeight = totalRowsEarly >= 6 ? 40 : totalRowsEarly === 5 ? 45 : 48;
     const weekRow = WidgetUtils.createCenteredRow(widget);
     WEEK_DAYS.forEach((day, i) => {
       const dayCell = weekRow.addStack();
-      dayCell.size = new Size(50, 20);
+      dayCell.size = new Size(50, 18);
       dayCell.centerAlignContent();
       WidgetUtils.createDateText(dayCell, day, WidgetUtils.isWeekend(i));
       if (i < 6) weekRow.addSpacer((widgetWidth - 350) / 6);
@@ -607,7 +624,7 @@ async function createCalendarWidget() {
       for (let j = 0; j < 7; j++) {
         const dateCell = dateRow.addStack();
         dateCell.layoutVertically();
-        dateCell.size = new Size(50, 48);
+        dateCell.size = new Size(50, cellHeight);
         dateCell.centerAlignContent();
 
         if ((i === 0 && j < firstDayOfWeek) || currentDate > daysInMonth) {
@@ -695,7 +712,7 @@ async function createCalendarWidget() {
         let displayContent = "";
         if (eventOutput) {
           displayContent = eventOutput;
-        } else if (isTerm) {
+        } else if (isTerm && showSolarTermsWidget) {
           displayContent = WidgetUtils.getTerm(date);
         } else {
           displayContent = lunarDisplay;
@@ -704,10 +721,10 @@ async function createCalendarWidget() {
         const lunarText = lunarStack.addText(displayContent);
 
         lunarText.font = Font.mediumSystemFont(13);
-        if (isTerm || eventOutput) {
+        if ((isTerm && showSolarTermsWidget) || eventOutput) {
           lunarText.textColor = COLORS.weekend;
         }
-        lunarText.lineLimit = 2;
+        lunarText.lineLimit = 1;
         lunarText.minimumScaleFactor = 0.5;
 
         currentDate++;
@@ -733,8 +750,11 @@ async function createCalendarWidget() {
       upcomingEvents.push(e);
     }
 
+    const maxEventRows = totalRows >= 6 ? 6 : 7;
+    let eventRows = 0;
     let i = 0;
-    while (i < upcomingEvents.length) {
+    while (i < upcomingEvents.length && eventRows < maxEventRows) {
+      eventRows++;
       const currentEvent = upcomingEvents[i];
       const nextEvent = upcomingEvents[i + 1];
 
@@ -759,7 +779,8 @@ async function createCalendarWidget() {
         addEventToStack(container, currentEvent, formatTitle(currentEvent));
         i++;
         
-        if (nextEvent && nextTitleLength > 14) {
+        if (nextEvent && nextTitleLength > 14 && eventRows < maxEventRows) {
+          eventRows++;
           const nextSingleRow = widget.addStack();
           nextSingleRow.layoutHorizontally();
 
@@ -825,6 +846,7 @@ async function createCalendarWidget() {
   let viewYear = currentYear;
   let viewMonth = currentMonth;
   let showWeatherInApp = true; // 软件内默认显示天气，可在表格里点按钮隐藏
+  let showTermsInApp = true; // 软件内默认显示节气，可在表格里点按钮隐藏
 
   async function renderCalendar() {
     table.removeAllRows();
@@ -836,6 +858,7 @@ async function createCalendarWidget() {
     for (let ev of events) {
       if (ev.title.includes("生日")) continue;
       if (!showWeatherInApp && isWeatherEvent(ev)) continue;
+      if (!showTermsInApp && isSolarTermEvent(ev)) continue;
 
       let d = ev.startDate;
       let key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -922,6 +945,8 @@ async function createCalendarWidget() {
         let event = dayList.find(ev => !isWeatherEvent(ev)) || dayList[0];
         let lunarText = event && realLen(event.title) <= 10
           ? event.title
+          : showTermsInApp && WidgetUtils.getIsTerm(date)
+          ? WidgetUtils.getTerm(date)
           : lunar.IDayCn === "初一"
           ? lunar.IMonthCn
           : lunar.IDayCn;
@@ -988,10 +1013,27 @@ async function createCalendarWidget() {
       table.reload();
     };
 
+    let termsRow = new UITableRow();
+    termsRow.height = 35;
+    let termsCell = UITableCell.button(
+      showTermsInApp
+        ? "🌿 节气：显示中（点我隐藏）"
+        : "🌿 节气：已隐藏（点我显示）"
+    );
+    termsCell.centerAligned();
+    termsRow.addCell(termsCell);
+    table.addRow(termsRow);
+    termsCell.onTap = async () => {
+      showTermsInApp = !showTermsInApp;
+      await renderCalendar();
+      table.reload();
+    };
+
     if (events.length > 0) {
       let titleSet = new Set();
       for (let ev of events) {
         if (!showWeatherInApp && isWeatherEvent(ev)) continue;
+        if (!showTermsInApp && isSolarTermEvent(ev)) continue;
         let start = ev.startDate;
         let y = start.getFullYear();
         let m = start.getMonth();
