@@ -29,7 +29,7 @@
   body.unlocked #msg { display: none; }
   #content { display: none; padding-top: 76px; }
   body.unlocked #content { display: block; }
-  #pageFrame { width: 100%; height: 70dvh; border: none; display: block; background: #fff; }
+  #pageFrame { width: 100%; height: calc(100dvh - 76px); border: none; display: block; background: #fff; }
   #codeBox { padding: 16px; }
   #codeHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   #codeHead span { font-weight: 600; }
@@ -85,12 +85,22 @@
       const target = data[key];
       if (typeof target === 'string' && target) {
         const url = new URL(target, location.origin).href;
-        frame.src = url;
         document.body.classList.add('unlocked');
-        codeText.textContent = '代码加载中…';
-        const html = await (await fetch(url)).text();
-        currentCode = html;
-        codeText.textContent = html;
+        const resp = await fetch(url);
+        const text = await resp.text();
+        const isWeb = /\.html?($|\?)/i.test(url) || /^\s*<!doctype html/i.test(text) || /^\s*<html/i.test(text);
+        if (isWeb) {
+          frame.style.display = 'block';
+          document.getElementById('codeBox').style.display = 'none';
+          frame.src = url;
+          currentCode = '';
+        } else {
+          frame.style.display = 'none';
+          frame.src = 'about:blank';
+          document.getElementById('codeBox').style.display = 'block';
+          currentCode = text;
+          codeText.textContent = text;
+        }
       } else {
         msg.className = 'err'; msg.textContent = '❌ 暗号不对';
         input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
