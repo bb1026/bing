@@ -1,13 +1,13 @@
 this.name = "Ku";
 this.widget_ID = "js-999";
-this.version = "v4.9";
+this.version = "v5.0";
 
 function getUrls() {
   const Home_URL = "https://www.0515364.xyz/";
   const BASE_URL = "https://bing.0515364.xyz/";
   const Bus_URL = "https://sgbus.0515364.xyz/";
   const Auth_key = "scriptable-key";
-  const LTA_key = "WFhQZ2RyNVFTZGlGZUROaGdoR0dydz09"
+  const LTA_key = "WFhQZ2RyNVFTZGlGZUROaGdoR0dydz09";
   return {
     Home_URL,
     BASE_URL,
@@ -29,13 +29,13 @@ async function checkDomainAccess(url) {
   try {
     const req = new Request(url);
     req.method = "HEAD"; // 用HEAD请求，轻量检测，不获取正文
-    req.timeout = 5000; // 5秒超时，避免卡顿
+    req.timeoutInterval = 5; // 秒，Scriptable 的超时属性
     const res = await req.load();
     // 只要能返回响应（无论状态码），判定为域名可访问
     return true;
   } catch (error) {
     console.log(`❌ 域名访问失败: ${url}`);
-    console.log(`❌ 失败原因: ${error.message}`);
+    console.log(`❌ 失败原因: ${error && error.message ? error.message : error}`);
     return false;
   }
 }
@@ -43,8 +43,37 @@ async function checkDomainAccess(url) {
 function getRequest(url) {
   const req = new Request(url);
   req.headers = { "X-Auth-Key": getUrls().Auth_key };
-  req.timeout = 10000; // 给正常请求加10秒超时
+  req.timeoutInterval = 10; // 秒
   return req;
+}
+
+
+// ---- 新增工具（v5.0，纯增量，不改变现有引用方式）----
+// 比较 vX.Y 形式的版本号：a>b 返回 1，a<b 返回 -1，相等返回 0；无法解析时返回 0。
+function compareVersions(a, b) {
+  const parse = (v) => String(v == null ? "" : v).replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a), pb = parse(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+// 带 HTTP 状态校验的文本请求：非 2xx 抛错，避免把 404 页面当脚本写入。
+async function loadStringChecked(url) {
+  const req = getRequest(url);
+  const text = await req.loadString();
+  const status = req.response && req.response.statusCode;
+  if (status && (status < 200 || status >= 300)) {
+    throw new Error(`请求失败 HTTP ${status}: ${url}`);
+  }
+  return text;
+}
+
+async function loadJSONChecked(url) {
+  const text = await loadStringChecked(url);
+  return JSON.parse(text);
 }
 
 async function installation(scriptID, thisVersion) {
@@ -61,12 +90,12 @@ async function installation(scriptID, thisVersion) {
   }
 
   try {
-    const remoteKuCode = await getRequest(KU_SCRIPT_URL).loadString();
+    const remoteKuCode = await loadStringChecked(KU_SCRIPT_URL);
     const REMOTE_VER = remoteKuCode.match(
-      /version\s*=\s*["']([^"']+)["']/
+      /this\.version\s*=\s*["']([^"']+)["']/
     )?.[1];
 
-    if (LOCAL_VER !== undefined && REMOTE_VER != null && LOCAL_VER !== REMOTE_VER) {
+    if (LOCAL_VER !== undefined && REMOTE_VER != null && compareVersions(REMOTE_VER, LOCAL_VER) > 0 && remoteKuCode.includes("module.exports")) {
       console.log("发现新版本数据库" + REMOTE_VER);
       console.log(`✔️ 数据库已更新: ${REMOTE_VER}`);
 
@@ -81,7 +110,7 @@ async function installation(scriptID, thisVersion) {
     }
 
     // 2. 检查脚本更新（存 iCloud）
-    const scriptList = await getRequest(MASTER_JSON_URL).loadJSON();
+    const scriptList = await loadJSONChecked(MASTER_JSON_URL);
     console.log("✔️ 连接成功，检查更新");
 
     const remoteScriptInfo = scriptList[scriptID];
@@ -101,14 +130,15 @@ console.log(
     : `📌 远程版本: ${remoteVersion}`
 );
 
-    if (thisVersion !== remoteVersion) {
+    if (thisVersion === undefined || compareVersions(remoteVersion, thisVersion) > 0) {
     const LOCAL_SCRIPT_PATH = iCloudFm.joinPath(
         iCloudFm.documentsDirectory(),
         `${scriptName}.js`
     );
 
     console.log("[*] 开始下载脚本...");
-    const scriptContent = await getRequest(BASE_URL + scriptList[scriptID].url).loadString();
+    const scriptContent = await loadStringChecked(BASE_URL + scriptList[scriptID].url);
+    if (!scriptContent.trim()) throw new Error("下载的脚本内容为空");
     console.log("[+] 脚本下载完成");
 
     console.log("[#] 开始写入脚本...");
@@ -127,9 +157,10 @@ console.log(
       return;
     }
   } catch (error) {
-    if (error.message.includes("Could not connect")) {
+    const message = error && error.message ? error.message : String(error);
+    if (message.includes("Could not connect")) {
       console.log("❌ 网络连接失败，请检查网络");
-    } else if (error.message.includes("writeString")) {
+    } else if (message.includes("writeString")) {
       console.log("❌ 文件写入失败，请检查权限");
     } else {
       console.log("❌ 未知错误: " + error);
@@ -3236,11 +3267,13 @@ const currencyData = {
 };
 
 function searchCurrency(input) {
+    const keyword = String(input == null ? "" : input).toLowerCase();
     const searchResults = {};
+    if (!keyword) return searchResults;
     for (const code in currencyData) {
         const currency = currencyData[code];
         for (const key in currency) {
-            if (currency[key].toLowerCase().includes(input.toLowerCase())) {
+            if (typeof currency[key] === "string" && currency[key].toLowerCase().includes(keyword)) {
                 searchResults[code] = currency;
                 break;
             }
@@ -3257,14 +3290,23 @@ module.exports = {
   calendar,
   getUrls,
   showMRTLines,
-  showLoadingAndFetchData
+  showLoadingAndFetchData,
+  // v5.0 新增导出（纯增量）
+  compareVersions,
+  checkDomainAccess,
+  getRequest
 };
 
 // 异步检测剪贴板（不影响导出）
 (async () => {
-  if (/^js-\d{3}$/.test(Pasteboard.paste().trim())) {
-    await installation(Pasteboard.paste().trim());
-    Pasteboard.copy("");
+  try {
+    const clipboardText = (Pasteboard.paste() || "").trim();
+    if (/^js-\d{3}$/.test(clipboardText)) {
+      await installation(clipboardText);
+      Pasteboard.copy("");
+    }
+  } catch (error) {
+    console.log("剪贴板安装检查失败: " + (error && error.message ? error.message : error));
   }
 })();
 
