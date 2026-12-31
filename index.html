@@ -13,15 +13,30 @@
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, "PingFang SC", sans-serif; background: #f5f5f7; color: #1d1d1f; }
   @media (prefers-color-scheme: dark) { body { background: #000; color: #f5f5f7; } }
-  #gate { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
-  #gate h1 { font-size: 22px; margin: 0; font-weight: 600; }
+  #gate { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; transition: all .3s; }
+  #gate h1 { font-size: 22px; margin: 0; font-weight: 600; white-space: nowrap; }
   #keyInput { width: 80%; max-width: 400px; font-size: 16px; padding: 12px 16px; border: 2px solid #ccc; border-radius: 12px; text-align: center; outline: none; background: transparent; color: inherit; }
   #keyInput:focus { border-color: #0071e3; }
   #msg { font-size: 14px; min-height: 20px; color: #888; }
   #msg.err { color: #d70015; }
   .shake { animation: shake .3s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
-  #pageFrame { width: 100%; height: 100dvh; border: none; display: none; }
+  body.unlocked #gate { min-height: 0; position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    flex-direction: row; justify-content: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background: inherit; border-bottom: 1px solid #8884; backdrop-filter: blur(12px); }
+  body.unlocked #gate h1 { font-size: 17px; }
+  body.unlocked #keyInput { width: 220px; padding: 8px 12px; }
+  body.unlocked #msg { display: none; }
+  #content { display: none; padding-top: 76px; }
+  body.unlocked #content { display: block; }
+  #pageFrame { width: 100%; height: 70dvh; border: none; display: block; background: #fff; }
+  #codeBox { padding: 16px; }
+  #codeHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  #codeHead span { font-weight: 600; }
+  #copyBtn { font-size: 14px; padding: 8px 18px; border: none; border-radius: 10px; background: #0071e3; color: #fff; cursor: pointer; }
+  #copyBtn:active { opacity: .7; }
+  #codeText { white-space: pre-wrap; word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px;
+    background: #8882; border-radius: 12px; padding: 14px; margin: 0; max-height: 50dvh; overflow: auto; }
 </style>
 </head>
 <body>
@@ -30,11 +45,34 @@
   <input type="text" autocomplete="off" id="keyInput" placeholder="请输入访问密钥" autofocus>
   <div id="msg"></div>
 </div>
-<iframe id="pageFrame"></iframe>
+<div id="content">
+  <iframe id="pageFrame"></iframe>
+  <div id="codeBox">
+    <div id="codeHead"><span>页面代码</span><button id="copyBtn">一键复制</button></div>
+    <pre id="codeText"></pre>
+  </div>
+</div>
 <script>
   const input = document.getElementById('keyInput');
   const msg = document.getElementById('msg');
+  const frame = document.getElementById('pageFrame');
+  const codeText = document.getElementById('codeText');
+  const copyBtn = document.getElementById('copyBtn');
+  let currentCode = '';
+
   input.addEventListener('keydown', e => { if (e.key === 'Enter') submitForm(); });
+  input.addEventListener('input', () => {
+    if (!input.value.trim() && document.body.classList.contains('unlocked')) restore();
+  });
+
+  function restore() {
+    document.body.classList.remove('unlocked');
+    frame.src = 'about:blank';
+    codeText.textContent = '';
+    currentCode = '';
+    msg.className = ''; msg.textContent = '';
+    input.focus();
+  }
 
   async function submitForm() {
     const key = input.value.trim();
@@ -46,11 +84,13 @@
       const data = await res.json();
       const target = data[key];
       if (typeof target === 'string' && target) {
-        input.value = '';
-        const frame = document.getElementById('pageFrame');
-        frame.src = new URL(target, location.origin).href;
-        frame.style.display = 'block';
-        document.getElementById('gate').style.display = 'none';
+        const url = new URL(target, location.origin).href;
+        frame.src = url;
+        document.body.classList.add('unlocked');
+        codeText.textContent = '代码加载中…';
+        const html = await (await fetch(url)).text();
+        currentCode = html;
+        codeText.textContent = html;
       } else {
         msg.className = 'err'; msg.textContent = '❌ 暗号不对';
         input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
@@ -60,6 +100,20 @@
       msg.className = 'err'; msg.textContent = '🚫 加载失败，再试一次';
     }
   }
+
+  copyBtn.addEventListener('click', async () => {
+    if (!currentCode) return;
+    try {
+      await navigator.clipboard.writeText(currentCode);
+      copyBtn.textContent = '已复制 ✓';
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = currentCode; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove();
+      copyBtn.textContent = '已复制 ✓';
+    }
+    setTimeout(() => copyBtn.textContent = '一键复制', 1500);
+  });
 </script>
 <!--SITE_HEALTH_CHECK:DOMAIN=bing.0515364.xyz,OK-->
 </body>
