@@ -22,21 +22,21 @@
   .shake { animation: shake .3s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   body.unlocked #gate { min-height: 0; position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-    flex-direction: row; justify-content: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    flex-direction: row; justify-content: center; gap: 12px; padding: calc(4px + env(safe-area-inset-top)) 16px 8px;
     background: inherit; border-bottom: 1px solid #8884; backdrop-filter: blur(12px); }
   body.unlocked #gate h1 { font-size: 17px; }
   body.unlocked #keyInput { width: 220px; padding: 8px 12px; }
   body.unlocked #msg { display: none; }
-  #content { display: none; padding-top: 76px; }
+  #content { display: none; padding-top: 64px; }
   body.unlocked #content { display: block; }
-  #pageFrame { width: 100%; height: calc(100dvh - 76px); border: none; display: block; background: #fff; }
+  #pageFrame { width: 100%; height: calc(100dvh - 64px); border: none; display: block; background: #fff; }
   #codeBox { padding: 16px; }
   #codeHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   #codeHead span { font-weight: 600; }
   #copyBtn { font-size: 14px; padding: 8px 18px; border: none; border-radius: 10px; background: #0071e3; color: #fff; cursor: pointer; }
   #copyBtn:active { opacity: .7; }
   #codeText { white-space: pre-wrap; word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px;
-    background: #8882; border-radius: 12px; padding: 14px; margin: 0; max-height: 50dvh; overflow: auto; }
+    background: #8882; border-radius: 12px; padding: 14px; margin: 0; height: calc(100dvh - 150px); overflow: auto; }
 </style>
 </head>
 <body>
