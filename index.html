@@ -1,142 +1,66 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no">
-    <title>Bing的网站</title>
-    <link rel="icon" href="imgs/logo.ico" type="image/x-icon">
-    <style>
-      body {
-        margin: 0;
-        padding: 0;
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bing的网站</title>
+<link rel="icon" href="imgs/logo.ico" type="image/x-icon">
+<meta property="og:title" content="Bing的网站">
+<meta property="og:description" content="Bing 的第一个网站">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bing.0515364.xyz/">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", sans-serif; background: #f5f5f7; color: #1d1d1f; }
+  @media (prefers-color-scheme: dark) { body { background: #000; color: #f5f5f7; } }
+  #gate { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  #gate h1 { font-size: 22px; margin: 0; font-weight: 600; }
+  #keyInput { width: 80%; max-width: 400px; font-size: 16px; padding: 12px 16px; border: 2px solid #ccc; border-radius: 12px; text-align: center; outline: none; background: transparent; color: inherit; }
+  #keyInput:focus { border-color: #0071e3; }
+  #msg { font-size: 14px; min-height: 20px; color: #888; }
+  #msg.err { color: #d70015; }
+  .shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  #pageFrame { width: 100%; height: 100dvh; border: none; display: none; }
+</style>
+</head>
+<body>
+<div id="gate">
+  <h1>Bing的网站</h1>
+  <input type="text" autocomplete="off" id="keyInput" placeholder="请输入访问密钥" autofocus>
+  <div id="msg"></div>
+</div>
+<iframe id="pageFrame"></iframe>
+<script>
+  const input = document.getElementById('keyInput');
+  const msg = document.getElementById('msg');
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') submitForm(); });
+
+  async function submitForm() {
+    const key = input.value.trim();
+    if (!key) return;
+    msg.className = ''; msg.textContent = '验证中…';
+    try {
+      const res = await fetch('/js/multiple_content.json');
+      if (!res.ok) throw new Error('load');
+      const data = await res.json();
+      const target = data[key];
+      if (typeof target === 'string' && target) {
+        input.value = '';
+        const frame = document.getElementById('pageFrame');
+        frame.src = new URL(target, location.origin).href;
+        frame.style.display = 'block';
+        document.getElementById('gate').style.display = 'none';
+      } else {
+        msg.className = 'err'; msg.textContent = '❌ 暗号不对';
+        input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
+        input.select();
       }
-
-      #keyInputContainer {
-        display: flex;
-        justify-content: center;
-        margin-bottom: 2px;
-        padding-top: 10px;
-      }
-
-      #keyInput {
-        justify-content: center;
-        border: 2px solid #ccc;
-        font-size: 16px;
-        padding: 8px;
-        width: 80%;
-        max-width: 400px;
-      }
-
-      #pageFrame {
-        width: 100%;
-        border: none;
-        display: block;
-      }
-    </style>
-  </head>
-
-  <body>
-    <div id="keyInputContainer">
-      <input type="text" autocomplete="off" id="keyInput" onkeydown="checkKey(event)" placeholder="请输入访问密钥" />
-    </div>
-
-    <iframe id="pageFrame"></iframe>
-
-    <script>
-      function checkKey(event) {
-        if (event.keyCode === 13) {
-          submitForm();
-        }
-      }
-
-      function getDeviceType() {
-        const ua = navigator.userAgent;
-        const width = window.innerWidth;
-
-        if (/Mobi|Android|iPhone/i.test(ua)) {
-          return 'mobile';
-        } else if (/iPad|Tablet/i.test(ua) || (width >= 600 && width <= 1024)) {
-          return 'tablet';
-        } else {
-          return 'desktop';
-        }
-      }
-
-      function adjustIframeSize() {
-        const frame = document.getElementById("pageFrame");
-        const vh = window.innerHeight + "px";
-        frame.style.height = vh;
-      }
-
-      function submitForm() {
-        const key = document.getElementById("keyInput").value.trim();
-        const pageFrame = document.getElementById("pageFrame");
-
-        fetch('/js/multiple_content.json')
-          .then(response => {
-            if (!response.ok) throw new Error('无法加载 JSON');
-            return response.json();
-          })
-          .then(data => {
-            if (data.hasOwnProperty(key)) {
-              document.getElementById("keyInput").value = "";
-              fetchWithAuthAndInjectIframe(data[key]);
-            } else {
-              pageFrame.srcdoc =
-                '<div style="text-align:center;margin-top:40px;font-size:18px;">❌ 暗号不对</div>';
-            }
-          })
-          .catch(error => {
-            console.error('加载 JSON 出错:', error.message || error);
-          });
-      }
-
-      function fetchWithAuthAndInjectIframe(url) {
-        let fullUrl;
-
-        try {
-          fullUrl = new URL(url, location.origin).href;
-        } catch (e) {
-          console.error("URL 解析失败：", e);
-          return;
-        }
-
-        fetch(fullUrl)
-          .then(res => {
-            if (!res.ok) throw new Error('页面加载失败');
-            return res.text();
-          })
-          .then(html => {
-            const encoded = html
-              .replace(/&/g, '&amp;')
-              .replace(/</g, '&lt;')
-              .replace(/>/g, '&gt;');
-
-            const displayHTML = `
-<pre style="white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:14px;padding:10px;">
-${encoded}
-</pre>`;
-
-            const iframe = document.getElementById("pageFrame");
-            iframe.srcdoc = displayHTML;
-
-            adjustIframeSize();
-          })
-          .catch(err => {
-            console.error("加载 iframe 页面失败：", err);
-            document.getElementById("pageFrame").srcdoc =
-              '<div style="text-align:center;margin-top:40px;font-size:18px;">🚫 页面加载失败</div>';
-          });
-      }
-
-      // 初始化大小调整
-      window.addEventListener('load', adjustIframeSize);
-      window.addEventListener('resize', adjustIframeSize);
-
-      // 禁止双击和缩放
-      document.addEventListener('gesturestart', e => e.preventDefault());
-      document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
-    </script>
-    <!--SITE_HEALTH_CHECK:DOMAIN=bing.0515364.xyz,OK-->
-  </body>
+    } catch (e) {
+      msg.className = 'err'; msg.textContent = '🚫 加载失败，再试一次';
+    }
+  }
+</script>
+<!--SITE_HEALTH_CHECK:DOMAIN=bing.0515364.xyz,OK-->
+</body>
 </html>
