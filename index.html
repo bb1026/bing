@@ -102,7 +102,7 @@
           codeText.textContent = text;
         }
       } else {
-        msg.className = 'err'; msg.textContent = '❌ 暗号不对';
+        msg.className = ''; msg.textContent = '';
         input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
         input.select();
       }
